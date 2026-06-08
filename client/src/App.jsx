@@ -345,6 +345,7 @@ function NotificationBell({ notifications, show, onToggle, authUser, onMarkAllRe
 
 function GlobalSearch({ products }) {
   const [query, setQuery] = useState('');
+  const containerRef = useRef(null);
   const results = query.trim()
     ? products
         .filter((product) => {
@@ -358,8 +359,18 @@ function GlobalSearch({ products }) {
         .slice(0, 8)
     : [];
 
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setQuery('');
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   return (
-    <div className="relative w-full min-w-[240px] max-w-md">
+    <div ref={containerRef} className="relative w-full min-w-[240px] max-w-md">
       <Search className="absolute left-3 top-3 text-slate-500" size={15} />
       <input
         className={`${inputClass()} pl-9`}
@@ -1864,7 +1875,9 @@ function ProductDetailPage({ data, authUser, onRefresh, onGenerateReport }) {
       <Link to="/products" className="inline-flex items-center gap-2 text-sm text-slate-400">
         <ArrowLeft size={15} /> Back to products
       </Link>
-      
+
+      <ExpiryBanner product={product} />
+
       <div className="rounded-lg border border-slate-800 bg-panel p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
