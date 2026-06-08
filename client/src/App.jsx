@@ -23,7 +23,8 @@ import {
   Users,
   Bell,
   X,
-  FileText
+  FileText,
+  Menu
 } from 'lucide-react';
 import {
   Link,
@@ -50,7 +51,8 @@ import {
   PieChart,
   Tooltip,
   XAxis,
-  YAxis
+  YAxis,
+  Label
 } from 'recharts';
 
 const fallbackData = {
@@ -390,60 +392,93 @@ function GlobalSearch({ products }) {
 
 function AppShell({ children, authUser, onLogout, notifications, showNotifications, onToggleNotifications, onMarkAllRead, data }) {
   const searchProducts = useVisibleProducts(data, authUser);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   return (
-    <main className="min-h-screen bg-night text-ink">
-      <div className="mx-auto max-w-[1500px] px-4 py-5 lg:px-6">
-        <header className="flex flex-col gap-4 border-b border-slate-800 pb-5 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex min-h-screen bg-night text-ink overflow-hidden">
+      {/* Sidebar */}
+      <aside className={classNames(
+        'flex flex-col bg-panel border-r border-slate-800 transition-all duration-300 z-20 flex-shrink-0',
+        isSidebarOpen ? 'w-64' : 'w-0 overflow-hidden'
+      )}>
+        <div className="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
           <Link to="/dashboard" className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-lg border border-biotech/40 bg-biotech/10 text-biotech shadow-glow">
+            <div className="grid h-10 w-10 place-items-center rounded-lg border border-biotech/40 bg-biotech/10 text-biotech shadow-glow shrink-0">
               <FlaskConical size={20} />
             </div>
-            <div>
-              <h1 className="font-display text-2xl font-semibold tracking-normal">BioTrack</h1>
-              <p className="text-sm text-slate-500">GMO verification and compliance portal</p>
-            </div>
+            {isSidebarOpen && (
+              <div className="truncate">
+                <h1 className="font-display text-2xl font-semibold tracking-normal truncate">BioTrack</h1>
+              </div>
+            )}
           </Link>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <GlobalSearch products={searchProducts} />
-            <NavLink to="/dashboard" className={({ isActive }) => navClass(isActive)}>
-              <LayoutDashboard size={15} /> Dashboard
+        <nav className="p-4 flex flex-col gap-2 flex-grow overflow-y-auto">
+          <span className="mb-4 rounded-full border border-biotech/40 bg-biotech/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-biotech self-start">
+            {authUser.role}{authUser.authority ? ` / ${authUser.authority}` : ''}
+          </span>
+
+          <NavLink to="/dashboard" className={({ isActive }) => navClass(isActive)}>
+            <LayoutDashboard size={15} /> Dashboard & Analytics
+          </NavLink>
+          <NavLink to="/products" className={({ isActive }) => navClass(isActive)}>
+            <ClipboardCheck size={15} /> Products
+          </NavLink>
+          {authUser.role === 'officer' && (
+            <NavLink to="/officer/dashboard" className={({ isActive }) => navClass(isActive)}>
+              <ShieldCheck size={15} /> Review Queue
             </NavLink>
-            <NavLink to="/analytics" className={({ isActive }) => navClass(isActive)}>
-              <BarChart3 size={15} /> Analytics
+          )}
+          {authUser.role === 'admin' && (
+            <NavLink to="/admin" className={({ isActive }) => navClass(isActive)}>
+              <Users size={15} /> Admin
             </NavLink>
-            <NavLink to="/products" className={({ isActive }) => navClass(isActive)}>
-              <ClipboardCheck size={15} /> Products
-            </NavLink>
-            {authUser.role === 'officer' && (
-              <NavLink to="/officer/dashboard" className={({ isActive }) => navClass(isActive)}>
-                <ShieldCheck size={15} /> Review Queue
-              </NavLink>
-            )}
-            {authUser.role === 'admin' && (
-              <NavLink to="/admin" className={({ isActive }) => navClass(isActive)}>
-                <Users size={15} /> Admin
-              </NavLink>
-            )}
-            <NotificationBell
-              notifications={notifications}
-              show={showNotifications}
-              onToggle={onToggleNotifications}
-              authUser={authUser}
-              onMarkAllRead={onMarkAllRead}
-            />
-            <span className="rounded-full border border-biotech/40 bg-biotech/10 px-3 py-2 text-xs font-semibold uppercase text-biotech">
-              {authUser.role}{authUser.authority ? ` / ${authUser.authority}` : ''}
-            </span>
-            <button onClick={onLogout} className="flex h-10 items-center gap-2 rounded-md border border-slate-700 bg-panel px-3 text-sm text-slate-300">
-              <LogOut size={15} /> Logout
+          )}
+        </nav>
+
+        <div className="p-4 border-t border-slate-800 shrink-0">
+           <button onClick={onLogout} className="flex w-full h-10 items-center justify-center gap-2 rounded-md border border-slate-700 bg-night px-3 text-sm font-semibold text-slate-300 hover:border-danger/40 hover:text-danger hover:bg-danger/10 transition">
+             <LogOut size={15} /> Logout Session
+           </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
+        <header className="h-16 border-b border-slate-800 bg-panel flex items-center justify-between px-6 shrink-0">
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              className="p-2 -ml-2 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition"
+            >
+              <Menu size={20} />
             </button>
+            {!isSidebarOpen && (
+              <h2 className="font-display text-lg font-semibold tracking-normal text-slate-200">BioTrack</h2>
+            )}
+          </div>
+          
+          <div className="flex items-center gap-4">
+            <div className="w-64 lg:w-80">
+              <GlobalSearch products={searchProducts} />
+            </div>
+            <NotificationBell
+               notifications={notifications}
+               show={showNotifications}
+               onToggle={onToggleNotifications}
+               authUser={authUser}
+               onMarkAllRead={onMarkAllRead}
+            />
           </div>
         </header>
-        {children}
+        <main className="flex-1 overflow-y-auto p-4 lg:p-6 bg-night">
+          <div className="mx-auto max-w-[1500px]">
+            {children}
+          </div>
+        </main>
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -575,110 +610,37 @@ function useVisibleProducts(data, authUser) {
   }, [authUser, data.products]);
 }
 
-function DashboardPage({ data, authUser }) {
-  const products = useVisibleProducts(data, authUser);
-  const approved = products.filter((product) => product.overallStatus === 'approved').length;
-  const pending = products.filter((product) => product.overallStatus === 'pending').length;
-  const rejected = products.filter((product) => product.overallStatus === 'rejected').length;
-  const averageCompliance = products.length
-    ? Math.round(products.reduce((sum, product) => sum + product.complianceScore, 0) / products.length)
-    : 0;
-
-  const stageData = Object.entries(stageLabels).map(([stage, label]) => ({
-    stage: label,
-    count: products.filter((product) => product.currentStage === stage).length
-  }));
-  const timeline = products.map((product, index) => ({
-    date: new Date(product.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
-    submissions: index + 1
-  }));
-
-  return (
-    <>
-      <section className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <MetricCard icon={ClipboardCheck} label="Total Products Submitted" value={products.length} detail={authUser.role} />
-        <MetricCard icon={ShieldCheck} label="Approved Products" value={approved} detail="Cleared" />
-        <MetricCard icon={Activity} label="Pending Products" value={pending} detail="Queue" />
-        <MetricCard icon={AlertTriangle} label="Rejected Products" value={rejected} detail="Blocked" />
-        <MetricCard icon={BarChart3} label="Average Compliance" value={`${averageCompliance}%`} detail="Score" />
-      </section>
-
-      <section className="mt-5 grid gap-4 lg:grid-cols-[1fr_360px]">
-        <div className="rounded-lg border border-slate-800 bg-panel p-4">
-          <h2 className="font-display text-base font-semibold">Products by Stage</h2>
-          <MeasuredChart>
-            {({ width, height }) => (
-              <BarChart data={stageData} width={width} height={height}>
-                <CartesianGrid stroke="#243044" vertical={false} />
-                <XAxis dataKey="stage" stroke="#64748b" fontSize={11} />
-                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="count" fill="#00d4aa" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            )}
-          </MeasuredChart>
-        </div>
-        <div className="rounded-lg border border-slate-800 bg-panel p-4">
-          <h2 className="font-display text-base font-semibold">Compliance Donut</h2>
-          <MeasuredChart>
-            {({ width, height }) => (
-              <PieChart width={width} height={height}>
-                <Pie data={[{ name: 'Score', value: averageCompliance }, { name: 'Gap', value: 100 - averageCompliance }]} dataKey="value" innerRadius={58} outerRadius={86}>
-                  <Cell fill="#00d4aa" />
-                  <Cell fill="#263247" />
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} />
-              </PieChart>
-            )}
-          </MeasuredChart>
-        </div>
-      </section>
-
-      <section className="mt-5 rounded-lg border border-slate-800 bg-panel p-4">
-        <h2 className="font-display text-base font-semibold">Submissions Over Time</h2>
-        <MeasuredChart height={210}>
-          {({ width, height }) => (
-            <LineChart data={timeline} width={width} height={height}>
-              <CartesianGrid stroke="#243044" vertical={false} />
-              <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
-              <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-              <Tooltip contentStyle={tooltipStyle} />
-              <Line type="monotone" dataKey="submissions" stroke="#00d4aa" strokeWidth={2} dot={{ fill: '#00d4aa' }} />
-            </LineChart>
-          )}
-        </MeasuredChart>
-      </section>
-    </>
-  );
-}
-
-const tooltipStyle = { background: '#111827', border: '1px solid #334155', color: '#e2e8f0' };
-
-function AnalyticsPage({ data, authUser }) {
+function CombinedDashboardPage({ data, authUser }) {
   const products = useVisibleProducts(data, authUser);
   const visibleIds = new Set(products.map((product) => product.id));
   const approvals = data.approvals.filter((approval) => visibleIds.has(approval.productId));
-  const palette = ['#00d4aa', '#f59e0b', '#ef4444', '#38bdf8', '#8b5cf6', '#64748b'];
 
-  const statusData = ['draft', 'pending', 'approved', 'rejected', 'changes_requested'].map((status) => ({
-    name: formatType(status),
-    value: products.filter((product) => product.overallStatus === status).length
-  })).filter((item) => item.value > 0);
+  // Metrics
+  const approved = products.filter((product) => product.overallStatus === 'approved').length;
+  const pending = products.filter((product) => product.overallStatus === 'pending').length;
+  const rejected = products.filter((product) => product.overallStatus === 'rejected').length;
+  const averageCompliance = products.length ? Math.round(products.reduce((sum, p) => sum + p.complianceScore, 0) / products.length) : 0;
 
-  const monthly = approvals.reduce((accumulator, approval) => {
-    const date = approval.actionedAt || products.find((product) => product.id === approval.productId)?.updatedAt;
-    if (!date) return accumulator;
-    const month = new Date(date).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
-    if (!accumulator[month]) accumulator[month] = { month, total: 0, approved: 0 };
-    accumulator[month].total += 1;
-    if (approval.status === 'approved') accumulator[month].approved += 1;
-    return accumulator;
-  }, {});
-  const approvalRateData = Object.values(monthly).map((item) => ({
-    month: item.month,
-    approvalRate: item.total ? Math.round((item.approved / item.total) * 100) : 0
+  // Stage Data
+  const stageData = Object.entries(stageLabels).map(([stage, label]) => ({
+    stage: label, count: products.filter((product) => product.currentStage === stage).length
   }));
 
+  // Monthly Approvals
+  const monthly = approvals.reduce((acc, approval) => {
+    const date = approval.actionedAt || products.find((p) => p.id === approval.productId)?.updatedAt;
+    if (!date) return acc;
+    const month = new Date(date).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+    if (!acc[month]) acc[month] = { month, total: 0, approved: 0 };
+    acc[month].total += 1;
+    if (approval.status === 'approved') acc[month].approved += 1;
+    return acc;
+  }, {});
+  const approvalRateData = Object.values(monthly).map((item) => ({
+    month: item.month, approvalRate: item.total ? Math.round((item.approved / item.total) * 100) : 0
+  }));
+
+  // Compliance Buckets
   const scoreBuckets = [
     { range: '0-20', min: 0, max: 20 },
     { range: '21-40', min: 21, max: 40 },
@@ -687,133 +649,142 @@ function AnalyticsPage({ data, authUser }) {
     { range: '81-100', min: 81, max: 100 }
   ].map((bucket) => ({
     range: bucket.range,
-    products: products.filter((product) => product.complianceScore >= bucket.min && product.complianceScore <= bucket.max).length
+    products: products.filter((p) => p.complianceScore >= bucket.min && p.complianceScore <= bucket.max).length
   }));
 
-  const authorityLoad = ['rcgm', 'geac', 'fssai'].map((stage) => ({
-    authority: stage.toUpperCase(),
-    pending: products.filter((product) => product.currentStage === stage && product.overallStatus === 'pending').length
-  }));
-
-  const avgStageTime = ['draft', 'rcgm', 'geac', 'fssai'].map((stage) => {
-    const completed = approvals.filter((approval) => approval.stage === stage && approval.actionedAt);
-    const totalDays = completed.reduce((sum, approval) => {
-      const product = products.find((item) => item.id === approval.productId);
-      if (!product) return sum;
-      const start = new Date(product.updatedAt).getTime();
-      const end = new Date(approval.actionedAt).getTime();
-      return sum + Math.max(1, Math.round(Math.abs(end - start) / 86400000));
-    }, 0);
-    return {
-      stage: stageLabels[stage],
-      days: completed.length ? Math.round(totalDays / completed.length) : 0
-    };
-  });
-
-  const weeklySubmissions = products.reduce((accumulator, product) => {
+  // Weekly Submissions
+  const weeklySubmissions = products.reduce((acc, product) => {
     const date = new Date(product.updatedAt);
     const weekStart = new Date(date);
     weekStart.setDate(date.getDate() - date.getDay());
     const week = weekStart.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-    if (!accumulator[week]) accumulator[week] = { week, submissions: 0 };
-    accumulator[week].submissions += 1;
-    return accumulator;
+    if (!acc[week]) acc[week] = { week, submissions: 0 };
+    acc[week].submissions += 1;
+    return acc;
   }, {});
+  const timelineData = Object.values(weeklySubmissions);
 
   return (
-    <section className="mt-5 space-y-5">
+    <div className="space-y-6 mt-2">
       <div className="rounded-lg border border-slate-800 bg-panel p-5">
-        <h2 className="font-display text-xl font-semibold">Analytics Dashboard</h2>
+        <h2 className="font-display text-xl font-semibold">Dashboard & Analytics</h2>
         <p className="mt-1 text-sm text-slate-500">Scope: {authUser.role}{authUser.authority ? ` / ${authUser.authority}` : ''}</p>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <ChartPanel title="Products by Status">
-          <MeasuredChart>
-            {({ width, height }) => (
-              <PieChart width={width} height={height}>
-                <Pie data={statusData} dataKey="value" nameKey="name" innerRadius={54} outerRadius={88}>
-                  {statusData.map((_, index) => <Cell key={index} fill={palette[index % palette.length]} />)}
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} />
-              </PieChart>
-            )}
-          </MeasuredChart>
-        </ChartPanel>
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+        <MetricCard icon={ClipboardCheck} label="Total Submissions" value={products.length} detail={authUser.role} />
+        <MetricCard icon={ShieldCheck} label="Approved" value={approved} detail="Cleared" />
+        <MetricCard icon={Activity} label="Pending" value={pending} detail="Queue" />
+        <MetricCard icon={AlertTriangle} label="Rejected" value={rejected} detail="Blocked" />
+        <MetricCard icon={BarChart3} label="Avg Compliance" value={`${averageCompliance}%`} detail="Score" />
+      </section>
 
-        <ChartPanel title="Approval Rate">
-          <MeasuredChart>
+      <section className="grid gap-5 xl:grid-cols-2">
+        <ChartPanel title="Products by Approval Stage">
+          <p className="text-xs text-slate-500 mb-4">Shows the bottleneck of products currently stuck or approved at each regulatory phase.</p>
+          <MeasuredChart height={260}>
             {({ width, height }) => (
-              <BarChart data={approvalRateData} width={width} height={height}>
-                <CartesianGrid stroke="#243044" vertical={false} />
-                <XAxis dataKey="month" stroke="#64748b" fontSize={11} />
-                <YAxis stroke="#64748b" fontSize={11} domain={[0, 100]} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="approvalRate" fill="#00d4aa" radius={[4, 4, 0, 0]} />
+              <BarChart data={stageData} width={width} height={height} margin={{ top: 10, right: 20, left: 0, bottom: 25 }}>
+                <CartesianGrid stroke="#243044" vertical={false} strokeDasharray="3 3" />
+                <XAxis dataKey="stage" stroke="#64748b" fontSize={11} tickMargin={10}>
+                  <Label value="Regulatory Stages" offset={-20} position="insideBottom" fill="#94a3b8" fontSize={12} />
+                </XAxis>
+                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} tickMargin={8}>
+                   <Label value="Number of Products" angle={-90} position="insideLeft" offset={10} fill="#94a3b8" fontSize={12} style={{ textAnchor: 'middle' }} />
+                </YAxis>
+                <Tooltip contentStyle={tooltipStyle} cursor={{fill: '#1e293b'}} />
+                <Bar dataKey="count" fill="url(#colorStage)" radius={[6, 6, 0, 0]} maxBarSize={50} />
+                <defs>
+                  <linearGradient id="colorStage" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#00d4aa" stopOpacity={0.9}/>
+                    <stop offset="95%" stopColor="#00d4aa" stopOpacity={0.4}/>
+                  </linearGradient>
+                </defs>
               </BarChart>
             )}
           </MeasuredChart>
         </ChartPanel>
 
-        <ChartPanel title="Compliance Scores">
-          <MeasuredChart>
+        <ChartPanel title="Historical Submissions Trend">
+          <p className="text-xs text-slate-500 mb-4">Tracks the volume of new GMO applications submitted over time, aggregated by week.</p>
+          <MeasuredChart height={260}>
             {({ width, height }) => (
-              <BarChart data={scoreBuckets} width={width} height={height}>
-                <CartesianGrid stroke="#243044" vertical={false} />
-                <XAxis dataKey="range" stroke="#64748b" fontSize={11} />
-                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+              <AreaChart data={timelineData} width={width} height={height} margin={{ top: 10, right: 20, left: 0, bottom: 25 }}>
+                <CartesianGrid stroke="#243044" vertical={false} strokeDasharray="3 3" />
+                <XAxis dataKey="week" stroke="#64748b" fontSize={11} tickMargin={10}>
+                  <Label value="Timeline (Weeks)" offset={-20} position="insideBottom" fill="#94a3b8" fontSize={12} />
+                </XAxis>
+                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} tickMargin={8}>
+                   <Label value="Submissions Count" angle={-90} position="insideLeft" offset={10} fill="#94a3b8" fontSize={12} style={{ textAnchor: 'middle' }} />
+                </YAxis>
                 <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="products" fill="#38bdf8" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            )}
-          </MeasuredChart>
-        </ChartPanel>
-
-        <ChartPanel title="Authority-wise Load">
-          <MeasuredChart>
-            {({ width, height }) => (
-              <BarChart data={authorityLoad} width={width} height={height}>
-                <CartesianGrid stroke="#243044" vertical={false} />
-                <XAxis dataKey="authority" stroke="#64748b" fontSize={11} />
-                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="pending" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            )}
-          </MeasuredChart>
-        </ChartPanel>
-
-        <ChartPanel title="Avg Time per Stage">
-          <MeasuredChart>
-            {({ width, height }) => (
-              <BarChart data={avgStageTime} width={width} height={height} layout="vertical" margin={{ left: 40 }}>
-                <CartesianGrid stroke="#243044" horizontal={false} />
-                <XAxis type="number" stroke="#64748b" fontSize={11} />
-                <YAxis dataKey="stage" type="category" stroke="#64748b" fontSize={11} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="days" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            )}
-          </MeasuredChart>
-        </ChartPanel>
-
-        <ChartPanel title="Submissions Over Time">
-          <MeasuredChart>
-            {({ width, height }) => (
-              <AreaChart data={Object.values(weeklySubmissions)} width={width} height={height}>
-                <CartesianGrid stroke="#243044" vertical={false} />
-                <XAxis dataKey="week" stroke="#64748b" fontSize={11} />
-                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Area type="monotone" dataKey="submissions" stroke="#00d4aa" fill="#00d4aa" fillOpacity={0.18} />
+                <Area type="monotone" dataKey="submissions" stroke="#38bdf8" strokeWidth={3} fill="url(#colorSubmissions)" />
+                <defs>
+                  <linearGradient id="colorSubmissions" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.4}/>
+                    <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.0}/>
+                  </linearGradient>
+                </defs>
               </AreaChart>
             )}
           </MeasuredChart>
         </ChartPanel>
-      </div>
-    </section>
+
+        <ChartPanel title="Overall Compliance Health">
+          <p className="text-xs text-slate-500 mb-4">Groups all products by their automated compliance scores to identify high-risk submissions.</p>
+          <MeasuredChart height={260}>
+            {({ width, height }) => (
+              <BarChart data={scoreBuckets} width={width} height={height} margin={{ top: 10, right: 20, left: 0, bottom: 25 }}>
+                <CartesianGrid stroke="#243044" vertical={false} strokeDasharray="3 3" />
+                <XAxis dataKey="range" stroke="#64748b" fontSize={11} tickMargin={10}>
+                  <Label value="Compliance Score Range (%)" offset={-20} position="insideBottom" fill="#94a3b8" fontSize={12} />
+                </XAxis>
+                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} tickMargin={8}>
+                  <Label value="Products" angle={-90} position="insideLeft" offset={10} fill="#94a3b8" fontSize={12} style={{ textAnchor: 'middle' }} />
+                </YAxis>
+                <Tooltip contentStyle={tooltipStyle} cursor={{fill: '#1e293b'}} />
+                <Bar dataKey="products" fill="url(#colorCompliance)" radius={[6, 6, 0, 0]} maxBarSize={50} />
+                <defs>
+                  <linearGradient id="colorCompliance" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.9}/>
+                    <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0.4}/>
+                  </linearGradient>
+                </defs>
+              </BarChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+
+        <ChartPanel title="Monthly Approval Rate (%)">
+          <p className="text-xs text-slate-500 mb-4">Shows the percentage of products successfully approved versus rejected in a given month.</p>
+          <MeasuredChart height={260}>
+            {({ width, height }) => (
+              <BarChart data={approvalRateData} width={width} height={height} margin={{ top: 10, right: 20, left: 0, bottom: 25 }}>
+                <CartesianGrid stroke="#243044" vertical={false} strokeDasharray="3 3" />
+                <XAxis dataKey="month" stroke="#64748b" fontSize={11} tickMargin={10}>
+                  <Label value="Time (Months)" offset={-20} position="insideBottom" fill="#94a3b8" fontSize={12} />
+                </XAxis>
+                <YAxis stroke="#64748b" fontSize={11} domain={[0, 100]} tickMargin={8}>
+                  <Label value="Approval Success Rate (%)" angle={-90} position="insideLeft" offset={10} fill="#94a3b8" fontSize={12} style={{ textAnchor: 'middle' }} />
+                </YAxis>
+                <Tooltip contentStyle={tooltipStyle} cursor={{fill: '#1e293b'}} />
+                <Bar dataKey="approvalRate" fill="url(#colorApproval)" radius={[6, 6, 0, 0]} maxBarSize={50} />
+                <defs>
+                  <linearGradient id="colorApproval" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.9}/>
+                    <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.4}/>
+                  </linearGradient>
+                </defs>
+              </BarChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+      </section>
+    </div>
   );
 }
+
+const tooltipStyle = { background: '#111827', border: '1px solid #334155', color: '#e2e8f0' };
 
 function ChartPanel({ title, children }) {
   return (
@@ -2310,16 +2281,35 @@ function Panel({ icon: Icon, title, children }) {
 }
 
 function DocumentCard({ document }) {
+  const extractedData = document.ocrExtractedData || {};
+  const hasData = Object.keys(extractedData).length > 0;
+
   return (
-    <div className="rounded-md border border-slate-800 bg-night p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold capitalize">{formatType(document.documentType)}</span>
-        <span className="font-mono text-xs text-slate-500">v{document.version}</span>
+    <div className="rounded-md border border-slate-800 bg-night p-4 hover:border-slate-700 transition h-full flex flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-3">
+        <span className="text-sm font-semibold text-slate-200 capitalize">{formatType(document.documentType)}</span>
+        <span className="rounded bg-slate-800/50 px-2 py-0.5 font-mono text-[10px] text-slate-400">v{document.version}</span>
       </div>
-      <p className="mt-2 text-xs text-slate-500">{new Date(document.uploadedAt).toLocaleDateString()}</p>
-      <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-slate-400">
-        {JSON.stringify(document.ocrExtractedData, null, 2)}
-      </pre>
+      
+      <div className="mt-3 flex-grow">
+        <p className="text-[11px] font-semibold uppercase text-slate-500 mb-2">Extracted Data</p>
+        {!hasData ? (
+          <p className="text-xs text-slate-500 italic">No data extracted.</p>
+        ) : (
+          <div className="space-y-2">
+            {Object.entries(extractedData).map(([key, value]) => (
+              <div key={key} className="flex flex-col gap-0.5">
+                <span className="text-[10px] text-slate-500 capitalize">{key.replaceAll('_', ' ')}</span>
+                <span className="text-xs text-slate-300 font-mono break-words">{value === null ? '—' : String(value)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      
+      <div className="mt-4 pt-3 border-t border-slate-800/60">
+        <p className="text-[10px] text-slate-500">Uploaded on {new Date(document.uploadedAt).toLocaleDateString()}</p>
+      </div>
     </div>
   );
 }
@@ -2617,8 +2607,7 @@ export default function App() {
                 }}
               >
                 <Routes>
-                  <Route path="/dashboard" element={<DashboardPage data={data} authUser={authUser} />} />
-                  <Route path="/analytics" element={<AnalyticsPage data={data} authUser={authUser} />} />
+                  <Route path="/dashboard" element={<CombinedDashboardPage data={data} authUser={authUser} />} />
                   <Route path="/products" element={<ProductsPage data={data} authUser={authUser} />} />
                   <Route
                     path="/admin"
