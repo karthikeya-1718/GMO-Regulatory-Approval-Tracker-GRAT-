@@ -55,10 +55,13 @@ export const companies = [
 export const complianceRules = [
   { id: 'rule_1', stage: 'rcgm', requiredDocumentType: 'trial_report', isMandatory: true },
   { id: 'rule_2', stage: 'rcgm', requiredDocumentType: 'biosafety_report', isMandatory: true },
-  { id: 'rule_3', stage: 'geac', requiredDocumentType: 'risk_assessment', isMandatory: true },
-  { id: 'rule_4', stage: 'geac', requiredDocumentType: 'environmental_assessment', isMandatory: true },
-  { id: 'rule_5', stage: 'fssai', requiredDocumentType: 'approval_certificate', isMandatory: true },
-  { id: 'rule_6', stage: 'fssai', requiredDocumentType: 'risk_assessment', isMandatory: true }
+  { id: 'rule_3', stage: 'geac', requiredDocumentType: 'trial_report', isMandatory: true },
+  { id: 'rule_4', stage: 'geac', requiredDocumentType: 'risk_assessment', isMandatory: true },
+  { id: 'rule_5', stage: 'geac', requiredDocumentType: 'environmental_assessment', isMandatory: true },
+  { id: 'rule_6', stage: 'geac', requiredDocumentType: 'biosafety_report', isMandatory: true },
+  { id: 'rule_7', stage: 'fssai', requiredDocumentType: 'approval_certificate', isMandatory: true },
+  { id: 'rule_8', stage: 'fssai', requiredDocumentType: 'toxicology_report', isMandatory: true },
+  { id: 'rule_9', stage: 'fssai', requiredDocumentType: 'risk_assessment', isMandatory: true }
 ];
 
 export const products = [
@@ -177,3 +180,52 @@ export const auditLogs = [
   { id: 'log_2', productId: 'prd_1', action: 'STAGE_APPROVED', performedBy: 'usr_rcgm_1', timestamp: '2026-05-23T14:00:00.000Z', metadata: { stage: 'rcgm' } },
   { id: 'log_3', productId: 'prd_2', action: 'CHANGES_REQUESTED', performedBy: 'usr_geac_1', timestamp: '2026-05-31T09:35:00.000Z', metadata: { stage: 'fssai' } }
 ];
+
+export const notifications = [
+  {
+    id: 'notif_1',
+    userId: 'usr_geac_1',
+    type: 'application_submitted',
+    message: 'Bt Cotton NX-42 has been submitted for GEAC review.',
+    productId: 'prd_1',
+    isRead: false,
+    createdAt: '2026-05-28T10:30:00.000Z'
+  },
+  {
+    id: 'notif_2',
+    userId: 'usr_company_1',
+    type: 'changes_requested',
+    message: 'Golden Rice IND-7: Changes requested at FSSAI stage. Independent lab certificate required.',
+    productId: 'prd_2',
+    isRead: false,
+    createdAt: '2026-05-31T09:35:00.000Z'
+  },
+  {
+    id: 'notif_3',
+    userId: 'usr_company_1',
+    type: 'stage_approved',
+    message: 'Bt Cotton NX-42: RCGM stage has been approved. Advancing to GEAC.',
+    productId: 'prd_1',
+    isRead: true,
+    createdAt: '2026-05-23T14:00:00.000Z'
+  },
+  {
+    id: 'notif_4',
+    userId: 'usr_rcgm_1',
+    type: 'application_submitted',
+    message: 'DroughtGuard Maize DG-9 has been submitted for RCGM review.',
+    productId: 'prd_3',
+    isRead: false,
+    createdAt: '2026-06-01T08:45:00.000Z'
+  },
+  {
+    id: 'notif_5',
+    userId: 'usr_company_1',
+    type: 'certificate_expiring',
+    message: 'Bt Cotton NX-42: Trial report certificate expires within 30 days.',
+    productId: 'prd_1',
+    isRead: false,
+    createdAt: '2026-06-05T00:00:00.000Z'
+  }
+];
+

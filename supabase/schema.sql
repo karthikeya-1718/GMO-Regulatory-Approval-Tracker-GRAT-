@@ -9,7 +9,8 @@ create type document_type as enum (
   'biosafety_report',
   'risk_assessment',
   'approval_certificate',
-  'environmental_assessment'
+  'environmental_assessment',
+  'toxicology_report'
 );
 
 create table companies (
@@ -102,7 +103,10 @@ create table audit_logs (
 insert into compliance_rules(stage, required_document_type, is_mandatory) values
   ('rcgm', 'trial_report', true),
   ('rcgm', 'biosafety_report', true),
+  ('geac', 'trial_report', true),
   ('geac', 'risk_assessment', true),
   ('geac', 'environmental_assessment', true),
+  ('geac', 'biosafety_report', true),
   ('fssai', 'approval_certificate', true),
+  ('fssai', 'toxicology_report', true),
   ('fssai', 'risk_assessment', true);

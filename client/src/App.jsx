@@ -20,7 +20,10 @@ import {
   Search,
   ShieldCheck,
   Upload,
-  Users
+  Users,
+  Bell,
+  X,
+  FileText
 } from 'lucide-react';
 import {
   Link,
@@ -30,9 +33,13 @@ import {
   BrowserRouter as Router,
   Routes,
   useNavigate,
-  useParams
+  useParams,
+  useSearchParams
 } from 'react-router-dom';
+import { jsPDF } from 'jspdf';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -51,14 +58,16 @@ const fallbackData = {
   companies: [],
   products: [],
   complianceRules: [],
-  auditLogs: []
+  approvals: [],
+  auditLogs: [],
+  notifications: []
 };
 
 const stageLabels = {
   draft: 'Draft',
-  rcgm: 'RCGM',
-  geac: 'GEAC',
-  fssai: 'FSSAI',
+  rcgm: 'RCGM Review',
+  geac: 'GEAC Review',
+  fssai: 'FSSAI Review',
   approved: 'Approved'
 };
 
@@ -142,37 +151,103 @@ function MeasuredChart({ children, height = 230 }) {
   );
 }
 
-function Pipeline({ currentStage, approvals = [] }) {
-  const currentIndex = Object.keys(stageLabels).indexOf(currentStage);
+function Pipeline({ currentStage, approvals = [], selectedStage, onSelectStage, overallStatus }) {
+  const stageKeys = Object.keys(stageLabels);
+  const currentIndex = stageKeys.indexOf(currentStage);
 
   return (
-    <div className="relative overflow-hidden rounded-lg border border-slate-700/70 bg-panel/85 p-5 shadow-glow">
-      <div className="absolute inset-0 bg-[linear-gradient(rgba(0,212,170,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(0,212,170,0.05)_1px,transparent_1px)] bg-[size:26px_26px]" />
-      <div className="relative flex min-w-[680px] items-center justify-between">
-        {Object.entries(stageLabels).map(([stage, label], index) => {
-          const approval = approvals.find((item) => item.stage === stage);
-          const isActive = stage === currentStage;
-          const isComplete = index < currentIndex || approval?.status === 'approved';
+    <div className="relative overflow-hidden rounded-lg border border-slate-700/50 bg-panel/85 p-6 shadow-glow">
+      <div className="absolute inset-0 bg-[linear-gradient(rgba(0,212,170,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(0,212,170,0.02)_1px,transparent_1px)] bg-[size:26px_26px]" />
+      <div className="relative flex flex-col md:flex-row items-center justify-between gap-6 md:gap-4 min-w-[750px]">
+        {stageKeys.map((stageKey, index) => {
+          const approval = approvals.find((item) => item.stage === stageKey);
+          
+          let state = 'not_reached';
+          if (approval) {
+            state = approval.status; // pending, approved, rejected, changes_requested
+          } else {
+            if (index < currentIndex) state = 'approved';
+            else if (index === currentIndex) {
+              state = overallStatus === 'draft' ? 'pending' : (overallStatus || 'pending');
+            } else {
+              state = 'not_reached';
+            }
+          }
+
+          // Special styling overrides
+          const stateStyles = {
+            not_reached: {
+              border: 'border-slate-800 bg-night text-slate-600',
+              text: 'text-slate-500',
+              glow: ''
+            },
+            pending: {
+              border: 'border-warning/70 bg-warning/10 text-warning animate-pulse-ring',
+              text: 'text-warning font-semibold',
+              glow: 'glow-yellow'
+            },
+            approved: {
+              border: 'border-biotech/80 bg-biotech/10 text-biotech',
+              text: 'text-biotech font-semibold',
+              glow: 'glow-green'
+            },
+            rejected: {
+              border: 'border-danger/80 bg-danger/10 text-danger',
+              text: 'text-danger font-semibold',
+              glow: 'glow-red'
+            },
+            changes_requested: {
+              border: 'border-sky-400/80 bg-sky-400/10 text-sky-300',
+              text: 'text-sky-300 font-semibold',
+              glow: 'glow-blue'
+            }
+          }[state] || {
+            border: 'border-slate-800 bg-night text-slate-600',
+            text: 'text-slate-500',
+            glow: ''
+          };
+
+          const isSelected = selectedStage === stageKey;
+          const hasDetails = approval || index <= currentIndex || stageKey === 'draft';
 
           return (
-            <div key={stage} className="flex flex-1 items-center">
-              <div className="flex flex-col items-center gap-2">
+            <div key={stageKey} className="flex flex-1 items-center w-full md:w-auto">
+              <div 
+                onClick={() => hasDetails && onSelectStage(stageKey)}
+                title={
+                  state === 'rejected' 
+                    ? `Rejected: ${approval?.remarks || 'Dossier rejected'}` 
+                    : state === 'changes_requested' 
+                      ? `Changes Requested: ${approval?.remarks || 'Remarks provided'}` 
+                      : `Click to view ${stageLabels[stageKey]} details`
+                }
+                className={classNames(
+                  'group flex flex-col items-center gap-1.5 cursor-pointer transition-all duration-200 p-2.5 rounded-lg w-full md:w-28',
+                  isSelected ? 'bg-panelSoft border border-slate-700/80' : 'hover:bg-slate-800/20'
+                )}
+              >
                 <div
                   className={classNames(
-                    'grid h-12 w-12 place-items-center rounded-full border font-mono text-sm transition',
-                    isActive && 'border-biotech bg-biotech/15 text-biotech shadow-glow',
-                    isComplete && !isActive && 'border-biotech/60 bg-biotech/10 text-biotech',
-                    !isActive && !isComplete && 'border-slate-600 bg-night text-slate-500'
+                    'grid h-11 w-11 place-items-center rounded-full border font-mono text-sm transition-all duration-300',
+                    stateStyles.border,
+                    stateStyles.glow
                   )}
                 >
-                  {isComplete ? <Check size={18} /> : index + 1}
+                  {state === 'approved' ? <Check size={16} /> : index + 1}
                 </div>
-                <span className={classNames('font-display text-xs uppercase', isActive ? 'text-biotech' : 'text-slate-400')}>
-                  {label}
+                <span className={classNames('font-display text-[11px] uppercase tracking-wide text-center', stateStyles.text)}>
+                  {stageLabels[stageKey]}
+                </span>
+                
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-night border border-slate-800/80 text-slate-500 capitalize">
+                  {state.replaceAll('_', ' ')}
                 </span>
               </div>
-              {index < Object.keys(stageLabels).length - 1 && (
-                <div className={classNames('mx-3 h-px flex-1', index < currentIndex ? 'bg-biotech shadow-glow' : 'bg-slate-700')} />
+              {index < stageKeys.length - 1 && (
+                <div className={classNames(
+                  'hidden md:block h-[2px] flex-grow mx-1',
+                  index < currentIndex ? 'bg-biotech' : 'bg-slate-800'
+                )} />
               )}
             </div>
           );
@@ -195,7 +270,127 @@ function inputClass() {
   return 'h-10 w-full rounded-md border border-slate-700 bg-night px-3 text-sm text-ink outline-none focus:border-biotech';
 }
 
-function AppShell({ children, authUser, onLogout }) {
+function NotificationBell({ notifications, show, onToggle, authUser, onMarkAllRead }) {
+  const userNotifs = notifications.filter((n) => {
+    if (authUser.role === 'company') return n.userId === 'usr_company_1';
+    if (authUser.role === 'officer') {
+      const officerIds = { RCGM: 'usr_rcgm_1', GEAC: 'usr_geac_1' };
+      return n.userId === (officerIds[authUser.authority] || '');
+    }
+    return true;
+  });
+  const unreadCount = userNotifs.filter((n) => !n.isRead).length;
+  const recent = userNotifs.slice(0, 10);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="relative flex h-10 items-center gap-2 rounded-md border border-slate-700 bg-panel px-3 text-sm text-slate-300 hover:border-biotech/40 transition"
+      >
+        <Bell size={15} />
+        {unreadCount > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 grid h-5 w-5 place-items-center rounded-full bg-danger text-[10px] font-bold text-white animate-pulse">
+            {unreadCount > 9 ? '9+' : unreadCount}
+          </span>
+        )}
+      </button>
+      {show && (
+        <div className="absolute right-0 top-12 z-50 w-96 rounded-lg border border-slate-700 bg-panel shadow-2xl shadow-black/40">
+          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+            <h4 className="font-display text-sm font-semibold">Notifications</h4>
+            <div className="flex items-center gap-2">
+              {unreadCount > 0 && (
+                <button type="button" onClick={onMarkAllRead} className="text-[10px] text-biotech hover:underline">Mark all read</button>
+              )}
+              <button type="button" onClick={onToggle} className="text-slate-500 hover:text-slate-300"><X size={14} /></button>
+            </div>
+          </div>
+          <div className="max-h-80 overflow-y-auto">
+            {recent.length === 0 ? (
+              <p className="p-4 text-sm text-slate-500">No notifications yet.</p>
+            ) : (
+              recent.map((n) => (
+                <Link
+                  key={n.id}
+                  to={n.productId ? `/products/${n.productId}` : '#'}
+                  onClick={onToggle}
+                  className={classNames(
+                    'block border-b border-slate-800/50 px-4 py-3 text-xs transition hover:bg-panelSoft',
+                    n.isRead ? 'opacity-60' : ''
+                  )}
+                >
+                  <div className="flex items-start gap-2">
+                    <span className={classNames(
+                      'mt-1 h-2 w-2 flex-shrink-0 rounded-full',
+                      n.isRead ? 'bg-slate-600' : n.type === 'stage_rejected' ? 'bg-danger' : n.type === 'changes_requested' || n.type === 'missing_documents' ? 'bg-warning' : n.type === 'certificate_expiring' ? 'bg-orange-400' : 'bg-biotech'
+                    )} />
+                    <div>
+                      <p className="text-slate-200 leading-relaxed">{n.message}</p>
+                      <p className="mt-1 text-[10px] text-slate-500 font-mono">
+                        {new Date(n.createdAt).toLocaleString()} · {n.type.replaceAll('_', ' ')}
+                      </p>
+                    </div>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GlobalSearch({ products }) {
+  const [query, setQuery] = useState('');
+  const results = query.trim()
+    ? products
+        .filter((product) => {
+          const haystack = [
+            product.productName,
+            product.company?.name,
+            product.cropType
+          ].join(' ').toLowerCase();
+          return haystack.includes(query.trim().toLowerCase());
+        })
+        .slice(0, 8)
+    : [];
+
+  return (
+    <div className="relative w-full min-w-[240px] max-w-md">
+      <Search className="absolute left-3 top-3 text-slate-500" size={15} />
+      <input
+        className={`${inputClass()} pl-9`}
+        placeholder="Search products, companies, crops"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {results.length > 0 && (
+        <div className="absolute left-0 right-0 top-12 z-50 max-h-80 overflow-y-auto rounded-lg border border-slate-700 bg-panel shadow-2xl shadow-black/40">
+          {results.map((product) => (
+            <Link
+              key={product.id}
+              to={`/products/${product.id}`}
+              onClick={() => setQuery('')}
+              className="block border-b border-slate-800/60 px-4 py-3 text-sm transition hover:bg-panelSoft"
+            >
+              <span className="font-semibold text-ink">{product.productName}</span>
+              <span className="mt-1 block text-xs text-slate-500">
+                {product.company?.name || 'Unknown company'} · {product.cropType} · {stageLabels[product.currentStage]}
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AppShell({ children, authUser, onLogout, notifications, showNotifications, onToggleNotifications, onMarkAllRead, data }) {
+  const searchProducts = useVisibleProducts(data, authUser);
+
   return (
     <main className="min-h-screen bg-night text-ink">
       <div className="mx-auto max-w-[1500px] px-4 py-5 lg:px-6">
@@ -211,12 +406,33 @@ function AppShell({ children, authUser, onLogout }) {
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
+            <GlobalSearch products={searchProducts} />
             <NavLink to="/dashboard" className={({ isActive }) => navClass(isActive)}>
               <LayoutDashboard size={15} /> Dashboard
+            </NavLink>
+            <NavLink to="/analytics" className={({ isActive }) => navClass(isActive)}>
+              <BarChart3 size={15} /> Analytics
             </NavLink>
             <NavLink to="/products" className={({ isActive }) => navClass(isActive)}>
               <ClipboardCheck size={15} /> Products
             </NavLink>
+            {authUser.role === 'officer' && (
+              <NavLink to="/officer/dashboard" className={({ isActive }) => navClass(isActive)}>
+                <ShieldCheck size={15} /> Review Queue
+              </NavLink>
+            )}
+            {authUser.role === 'admin' && (
+              <NavLink to="/admin" className={({ isActive }) => navClass(isActive)}>
+                <Users size={15} /> Admin
+              </NavLink>
+            )}
+            <NotificationBell
+              notifications={notifications}
+              show={showNotifications}
+              onToggle={onToggleNotifications}
+              authUser={authUser}
+              onMarkAllRead={onMarkAllRead}
+            />
             <span className="rounded-full border border-biotech/40 bg-biotech/10 px-3 py-2 text-xs font-semibold uppercase text-biotech">
               {authUser.role}{authUser.authority ? ` / ${authUser.authority}` : ''}
             </span>
@@ -438,6 +654,176 @@ function DashboardPage({ data, authUser }) {
 
 const tooltipStyle = { background: '#111827', border: '1px solid #334155', color: '#e2e8f0' };
 
+function AnalyticsPage({ data, authUser }) {
+  const products = useVisibleProducts(data, authUser);
+  const visibleIds = new Set(products.map((product) => product.id));
+  const approvals = data.approvals.filter((approval) => visibleIds.has(approval.productId));
+  const palette = ['#00d4aa', '#f59e0b', '#ef4444', '#38bdf8', '#8b5cf6', '#64748b'];
+
+  const statusData = ['draft', 'pending', 'approved', 'rejected', 'changes_requested'].map((status) => ({
+    name: formatType(status),
+    value: products.filter((product) => product.overallStatus === status).length
+  })).filter((item) => item.value > 0);
+
+  const monthly = approvals.reduce((accumulator, approval) => {
+    const date = approval.actionedAt || products.find((product) => product.id === approval.productId)?.updatedAt;
+    if (!date) return accumulator;
+    const month = new Date(date).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+    if (!accumulator[month]) accumulator[month] = { month, total: 0, approved: 0 };
+    accumulator[month].total += 1;
+    if (approval.status === 'approved') accumulator[month].approved += 1;
+    return accumulator;
+  }, {});
+  const approvalRateData = Object.values(monthly).map((item) => ({
+    month: item.month,
+    approvalRate: item.total ? Math.round((item.approved / item.total) * 100) : 0
+  }));
+
+  const scoreBuckets = [
+    { range: '0-20', min: 0, max: 20 },
+    { range: '21-40', min: 21, max: 40 },
+    { range: '41-60', min: 41, max: 60 },
+    { range: '61-80', min: 61, max: 80 },
+    { range: '81-100', min: 81, max: 100 }
+  ].map((bucket) => ({
+    range: bucket.range,
+    products: products.filter((product) => product.complianceScore >= bucket.min && product.complianceScore <= bucket.max).length
+  }));
+
+  const authorityLoad = ['rcgm', 'geac', 'fssai'].map((stage) => ({
+    authority: stage.toUpperCase(),
+    pending: products.filter((product) => product.currentStage === stage && product.overallStatus === 'pending').length
+  }));
+
+  const avgStageTime = ['draft', 'rcgm', 'geac', 'fssai'].map((stage) => {
+    const completed = approvals.filter((approval) => approval.stage === stage && approval.actionedAt);
+    const totalDays = completed.reduce((sum, approval) => {
+      const product = products.find((item) => item.id === approval.productId);
+      if (!product) return sum;
+      const start = new Date(product.updatedAt).getTime();
+      const end = new Date(approval.actionedAt).getTime();
+      return sum + Math.max(1, Math.round(Math.abs(end - start) / 86400000));
+    }, 0);
+    return {
+      stage: stageLabels[stage],
+      days: completed.length ? Math.round(totalDays / completed.length) : 0
+    };
+  });
+
+  const weeklySubmissions = products.reduce((accumulator, product) => {
+    const date = new Date(product.updatedAt);
+    const weekStart = new Date(date);
+    weekStart.setDate(date.getDate() - date.getDay());
+    const week = weekStart.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+    if (!accumulator[week]) accumulator[week] = { week, submissions: 0 };
+    accumulator[week].submissions += 1;
+    return accumulator;
+  }, {});
+
+  return (
+    <section className="mt-5 space-y-5">
+      <div className="rounded-lg border border-slate-800 bg-panel p-5">
+        <h2 className="font-display text-xl font-semibold">Analytics Dashboard</h2>
+        <p className="mt-1 text-sm text-slate-500">Scope: {authUser.role}{authUser.authority ? ` / ${authUser.authority}` : ''}</p>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-2">
+        <ChartPanel title="Products by Status">
+          <MeasuredChart>
+            {({ width, height }) => (
+              <PieChart width={width} height={height}>
+                <Pie data={statusData} dataKey="value" nameKey="name" innerRadius={54} outerRadius={88}>
+                  {statusData.map((_, index) => <Cell key={index} fill={palette[index % palette.length]} />)}
+                </Pie>
+                <Tooltip contentStyle={tooltipStyle} />
+              </PieChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+
+        <ChartPanel title="Approval Rate">
+          <MeasuredChart>
+            {({ width, height }) => (
+              <BarChart data={approvalRateData} width={width} height={height}>
+                <CartesianGrid stroke="#243044" vertical={false} />
+                <XAxis dataKey="month" stroke="#64748b" fontSize={11} />
+                <YAxis stroke="#64748b" fontSize={11} domain={[0, 100]} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="approvalRate" fill="#00d4aa" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+
+        <ChartPanel title="Compliance Scores">
+          <MeasuredChart>
+            {({ width, height }) => (
+              <BarChart data={scoreBuckets} width={width} height={height}>
+                <CartesianGrid stroke="#243044" vertical={false} />
+                <XAxis dataKey="range" stroke="#64748b" fontSize={11} />
+                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="products" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+
+        <ChartPanel title="Authority-wise Load">
+          <MeasuredChart>
+            {({ width, height }) => (
+              <BarChart data={authorityLoad} width={width} height={height}>
+                <CartesianGrid stroke="#243044" vertical={false} />
+                <XAxis dataKey="authority" stroke="#64748b" fontSize={11} />
+                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="pending" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+
+        <ChartPanel title="Avg Time per Stage">
+          <MeasuredChart>
+            {({ width, height }) => (
+              <BarChart data={avgStageTime} width={width} height={height} layout="vertical" margin={{ left: 40 }}>
+                <CartesianGrid stroke="#243044" horizontal={false} />
+                <XAxis type="number" stroke="#64748b" fontSize={11} />
+                <YAxis dataKey="stage" type="category" stroke="#64748b" fontSize={11} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="days" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+
+        <ChartPanel title="Submissions Over Time">
+          <MeasuredChart>
+            {({ width, height }) => (
+              <AreaChart data={Object.values(weeklySubmissions)} width={width} height={height}>
+                <CartesianGrid stroke="#243044" vertical={false} />
+                <XAxis dataKey="week" stroke="#64748b" fontSize={11} />
+                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Area type="monotone" dataKey="submissions" stroke="#00d4aa" fill="#00d4aa" fillOpacity={0.18} />
+              </AreaChart>
+            )}
+          </MeasuredChart>
+        </ChartPanel>
+      </div>
+    </section>
+  );
+}
+
+function ChartPanel({ title, children }) {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-panel p-4">
+      <h3 className="font-display text-base font-semibold">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
 function MetricCard({ icon: Icon, label, value, detail }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-panel p-4 transition hover:border-biotech/50 hover:shadow-glow">
@@ -453,17 +839,38 @@ function MetricCard({ icon: Icon, label, value, detail }) {
 
 function ProductsPage({ data, authUser }) {
   const products = useVisibleProducts(data, authUser);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
-  const [stage, setStage] = useState('all');
-  const [crop, setCrop] = useState('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get('q') || '';
+  const status = searchParams.get('status') || 'all';
+  const stage = searchParams.get('stage') || 'all';
+  const crop = searchParams.get('crop') || 'all';
+  const gmoType = searchParams.get('gmoType') || 'all';
+  const scoreMin = searchParams.get('scoreMin') || '';
+  const scoreMax = searchParams.get('scoreMax') || '';
+  const dateFrom = searchParams.get('dateFrom') || '';
+  const dateTo = searchParams.get('dateTo') || '';
+
+  function updateFilter(key, value) {
+    const next = new URLSearchParams(searchParams);
+    if (!value || value === 'all') next.delete(key);
+    else next.set(key, value);
+    setSearchParams(next, { replace: true });
+  }
 
   const filtered = products.filter((product) => {
-    const matchesSearch = product.productName.toLowerCase().includes(search.toLowerCase());
+    const text = [product.productName, product.company?.name, product.cropType].join(' ').toLowerCase();
+    const matchesSearch = !search || text.includes(search.toLowerCase());
     const matchesStatus = status === 'all' || product.overallStatus === status;
     const matchesStage = stage === 'all' || product.currentStage === stage;
     const matchesCrop = crop === 'all' || product.cropType === crop;
-    return matchesSearch && matchesStatus && matchesStage && matchesCrop;
+    const matchesGmo = gmoType === 'all' || product.gmoType === gmoType;
+    const score = Number(product.complianceScore || 0);
+    const matchesScoreMin = !scoreMin || score >= Number(scoreMin);
+    const matchesScoreMax = !scoreMax || score <= Number(scoreMax);
+    const updatedAt = new Date(product.updatedAt).getTime();
+    const matchesDateFrom = !dateFrom || updatedAt >= new Date(dateFrom).getTime();
+    const matchesDateTo = !dateTo || updatedAt <= new Date(`${dateTo}T23:59:59`).getTime();
+    return matchesSearch && matchesStatus && matchesStage && matchesCrop && matchesGmo && matchesScoreMin && matchesScoreMax && matchesDateFrom && matchesDateTo;
   });
 
   return (
@@ -480,12 +887,12 @@ function ProductsPage({ data, authUser }) {
         )}
       </div>
 
-      <div className="grid gap-3 border-b border-slate-800 p-4 lg:grid-cols-[1fr_160px_160px_160px]">
+      <div className="grid gap-3 border-b border-slate-800 p-4 lg:grid-cols-[1.3fr_repeat(4,150px)]">
         <div className="relative">
           <Search className="absolute left-3 top-3 text-slate-500" size={15} />
-          <input className={`${inputClass()} pl-9`} placeholder="Search by product name" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input className={`${inputClass()} pl-9`} placeholder="Search name, company, crop" value={search} onChange={(event) => updateFilter('q', event.target.value)} />
         </div>
-        <select className={inputClass()} value={status} onChange={(event) => setStatus(event.target.value)}>
+        <select className={inputClass()} value={status} onChange={(event) => updateFilter('status', event.target.value)}>
           <option value="all">All status</option>
           <option value="draft">Draft</option>
           <option value="pending">Pending</option>
@@ -493,14 +900,28 @@ function ProductsPage({ data, authUser }) {
           <option value="rejected">Rejected</option>
           <option value="changes_requested">Changes requested</option>
         </select>
-        <select className={inputClass()} value={stage} onChange={(event) => setStage(event.target.value)}>
+        <select className={inputClass()} value={stage} onChange={(event) => updateFilter('stage', event.target.value)}>
           <option value="all">All stages</option>
           {Object.entries(stageLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-        <select className={inputClass()} value={crop} onChange={(event) => setCrop(event.target.value)}>
+        <select className={inputClass()} value={crop} onChange={(event) => updateFilter('crop', event.target.value)}>
           <option value="all">All crops</option>
           {cropTypes.map((value) => <option key={value} value={value}>{value}</option>)}
         </select>
+        <select className={inputClass()} value={gmoType} onChange={(event) => updateFilter('gmoType', event.target.value)}>
+          <option value="all">All GMO types</option>
+          {gmoTypes.map((value) => <option key={value} value={value}>{value}</option>)}
+          {[...new Set(products.map((product) => product.gmoType).filter(Boolean))]
+            .filter((value) => !gmoTypes.includes(value))
+            .map((value) => <option key={value} value={value}>{value}</option>)}
+        </select>
+      </div>
+
+      <div className="grid gap-3 border-b border-slate-800 p-4 md:grid-cols-4">
+        <input className={inputClass()} type="number" min="0" max="100" placeholder="Min score" value={scoreMin} onChange={(event) => updateFilter('scoreMin', event.target.value)} />
+        <input className={inputClass()} type="number" min="0" max="100" placeholder="Max score" value={scoreMax} onChange={(event) => updateFilter('scoreMax', event.target.value)} />
+        <input className={inputClass()} type="date" value={dateFrom} onChange={(event) => updateFilter('dateFrom', event.target.value)} />
+        <input className={inputClass()} type="date" value={dateTo} onChange={(event) => updateFilter('dateTo', event.target.value)} />
       </div>
 
       <div className="overflow-x-auto">
@@ -532,10 +953,650 @@ function ProductsPage({ data, authUser }) {
                 </td>
               </tr>
             ))}
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan="7" className="px-4 py-8 text-center text-slate-500">No submissions match the active filters.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
     </section>
+  );
+}
+
+
+function OfficerDashboardPage({ data, authUser, onRefresh }) {
+  const authority = authUser.authority?.toLowerCase();
+  const pendingProducts = data.products.filter(
+    (p) => p.currentStage === authority && p.overallStatus === 'pending'
+  );
+
+  return (
+    <section className="mt-5 space-y-5">
+      <div className="rounded-lg border border-warning/30 bg-warning/5 p-5">
+        <h2 className="font-display text-xl font-semibold flex items-center gap-2">
+          <ShieldCheck size={20} className="text-warning" />
+          {authUser.authority} Review Queue
+        </h2>
+        <p className="text-sm text-slate-400 mt-1">
+          Applications pending your review and approval decision.
+        </p>
+      </div>
+
+      {pendingProducts.length === 0 ? (
+        <div className="rounded-lg border border-slate-800 bg-panel p-8 text-center">
+          <ShieldCheck size={32} className="mx-auto text-biotech opacity-50" />
+          <p className="mt-3 text-slate-400">No applications pending at {authUser.authority} stage.</p>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-slate-800 bg-panel overflow-x-auto">
+          <table className="w-full min-w-[800px] text-left text-sm">
+            <thead className="border-b border-slate-800 bg-night/60 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Product Name</th>
+                <th className="px-4 py-3">Company</th>
+                <th className="px-4 py-3">Submitted</th>
+                <th className="px-4 py-3">Compliance</th>
+                <th className="px-4 py-3">Documents</th>
+                <th className="px-4 py-3">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pendingProducts.map((product) => (
+                <tr key={product.id} className="border-b border-slate-800/70 hover:bg-panelSoft transition">
+                  <td className="px-4 py-3 font-semibold text-ink">{product.productName}</td>
+                  <td className="px-4 py-3 text-slate-300">{product.company?.name || '—'}</td>
+                  <td className="px-4 py-3 text-slate-400 font-mono text-xs">
+                    {new Date(product.updatedAt).toLocaleDateString()}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={classNames(
+                      'font-mono font-semibold',
+                      product.complianceScore >= 80 ? 'text-biotech' : product.complianceScore >= 50 ? 'text-warning' : 'text-danger'
+                    )}>
+                      {product.complianceScore}%
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-slate-300">{product.documents?.length || 0}</td>
+                  <td className="px-4 py-3">
+                    <Link
+                      to={`/officer/review/${product.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-warning/10 border border-warning/30 px-3 py-1.5 text-xs font-semibold text-warning hover:bg-warning/20 transition"
+                    >
+                      Review <ChevronRight size={12} />
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function OfficerReviewPage({ data, authUser, onRefresh }) {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const product = data.products.find((item) => item.id === id);
+  const [decision, setDecision] = useState('approved');
+  const [remarks, setRemarks] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [selectedDoc, setSelectedDoc] = useState(null);
+
+  if (!product) {
+    return <p className="mt-6 rounded-lg border border-slate-800 bg-panel p-4 text-slate-400">Product not found.</p>;
+  }
+
+  const compliance = product.compliance || { score: 0, missingDocuments: [], findings: [] };
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (decision === 'rejected' && !remarks.trim()) {
+      setError('Remarks are required when rejecting a dossier.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/approvals/${product.id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: decision,
+          officerId: authUser.email,
+          remarks: remarks || `${decision === 'approved' ? 'Approved' : decision === 'rejected' ? 'Rejected' : 'Changes requested'} by ${authUser.authority} officer.`
+        })
+      });
+      if (!response.ok) throw new Error('Failed to submit');
+      if (onRefresh) onRefresh();
+      navigate('/officer/dashboard');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section className="mt-5 space-y-5">
+      <Link to="/officer/dashboard" className="inline-flex items-center gap-2 text-sm text-slate-400">
+        <ArrowLeft size={15} /> Back to review queue
+      </Link>
+
+      <div className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+        <h2 className="font-display text-lg font-semibold flex items-center gap-2">
+          <ShieldCheck size={18} className="text-warning" />
+          Reviewing: {product.productName}
+        </h2>
+        <p className="text-xs text-slate-400 mt-1">
+          {authUser.authority} Stage Review — make your assessment below.
+        </p>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-3">
+        {/* Left Panel: Product Info + Compliance */}
+        <div className="space-y-4">
+          <div className="rounded-lg border border-slate-800 bg-panel p-4">
+            <h3 className="font-display text-sm font-semibold text-biotech mb-3">Product Info</h3>
+            <div className="space-y-2 text-xs">
+              <div><span className="text-slate-500">Company:</span> <span className="text-slate-200 ml-1">{product.company?.name}</span></div>
+              <div><span className="text-slate-500">Crop:</span> <span className="text-slate-200 ml-1">{product.cropType}</span></div>
+              <div><span className="text-slate-500">GMO Type:</span> <span className="text-slate-200 ml-1">{product.gmoType}</span></div>
+              <div><span className="text-slate-500">Intended Use:</span> <span className="text-slate-200 ml-1">{product.intendedUse}</span></div>
+              <div><span className="text-slate-500">Description:</span> <p className="text-slate-300 mt-1 leading-relaxed">{product.description}</p></div>
+            </div>
+          </div>
+          <CircularProgress score={product.complianceScore} />
+          {compliance.missingDocuments?.length > 0 && (
+            <div className="rounded-lg border border-danger/30 bg-danger/5 p-3">
+              <p className="text-xs font-semibold text-danger mb-2">Missing Documents</p>
+              <div className="flex flex-wrap gap-1.5">
+                {compliance.missingDocuments.map((d) => (
+                  <span key={d} className="inline-flex items-center gap-1 rounded bg-danger/10 border border-danger/30 px-2 py-0.5 text-[10px] text-danger capitalize">
+                    <AlertTriangle size={10} /> {formatType(d)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Center Panel: Documents */}
+        <div className="space-y-3">
+          <div className="rounded-lg border border-slate-800 bg-panel p-4">
+            <h3 className="font-display text-sm font-semibold text-biotech mb-3 flex items-center gap-2">
+              <FileSearch size={15} /> Submitted Documents ({product.documents?.length || 0})
+            </h3>
+            <div className="space-y-2">
+              {(product.documents || []).map((doc) => (
+                <button
+                  type="button"
+                  key={doc.id}
+                  onClick={() => setSelectedDoc(doc)}
+                  className={classNames(
+                    'w-full text-left rounded-md border p-3 transition text-xs',
+                    selectedDoc?.id === doc.id
+                      ? 'border-biotech/50 bg-biotech/5'
+                      : 'border-slate-800 bg-night hover:border-slate-700'
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold capitalize text-slate-200">{formatType(doc.documentType)}</span>
+                    <span className="font-mono text-slate-500">v{doc.version}</span>
+                  </div>
+                  <p className="mt-1 text-slate-500">{new Date(doc.uploadedAt).toLocaleDateString()}</p>
+                </button>
+              ))}
+              {(product.documents || []).length === 0 && (
+                <p className="text-xs text-slate-500 p-2">No documents uploaded.</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Panel: OCR Data */}
+        <div className="space-y-3">
+          <div className="rounded-lg border border-slate-800 bg-panel p-4">
+            <h3 className="font-display text-sm font-semibold text-biotech mb-3 flex items-center gap-2">
+              <FileText size={15} /> OCR Extracted Data
+            </h3>
+            {selectedDoc ? (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-300 capitalize mb-2">{formatType(selectedDoc.documentType)}</p>
+                {Object.entries(selectedDoc.ocrExtractedData || {}).map(([key, value]) => (
+                  <div key={key} className="rounded border border-slate-800 bg-night p-2">
+                    <span className="text-[10px] text-slate-500 uppercase block">{key.replaceAll('_', ' ')}</span>
+                    <span className="text-xs text-slate-200 font-mono">{value || '—'}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">Select a document to view extracted data.</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Decision Panel */}
+      <form onSubmit={handleSubmit} className="rounded-lg border border-warning/30 bg-panel p-5">
+        <h3 className="font-display text-sm font-semibold text-warning flex items-center gap-2 mb-4">
+          <ShieldCheck size={16} /> Officer Decision
+        </h3>
+        <div className="flex flex-wrap gap-4 mb-4">
+          {[{ value: 'approved', label: 'Approve', color: 'peer-checked:border-biotech peer-checked:bg-biotech/10 peer-checked:text-biotech' },
+            { value: 'rejected', label: 'Reject', color: 'peer-checked:border-danger peer-checked:bg-danger/10 peer-checked:text-danger' },
+            { value: 'changes_requested', label: 'Request Changes', color: 'peer-checked:border-sky-400 peer-checked:bg-sky-400/10 peer-checked:text-sky-300' }
+          ].map((opt) => (
+            <label key={opt.value} className="cursor-pointer">
+              <input
+                type="radio"
+                name="decision"
+                value={opt.value}
+                checked={decision === opt.value}
+                onChange={() => setDecision(opt.value)}
+                className="peer sr-only"
+              />
+              <span className={classNames(
+                'inline-flex items-center gap-2 rounded-lg border-2 border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-400 transition',
+                opt.color
+              )}>
+                {opt.label}
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className="mb-4">
+          <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
+            Remarks {decision === 'rejected' && <span className="text-danger">*</span>}
+          </label>
+          <textarea
+            className="w-full min-h-24 rounded-md border border-slate-700 bg-night p-3 text-sm text-ink outline-none focus:border-warning"
+            placeholder="Enter your assessment remarks..."
+            value={remarks}
+            onChange={(e) => setRemarks(e.target.value)}
+          />
+        </div>
+        {error && <p className="text-xs text-danger mb-3">{error}</p>}
+        <button
+          type="submit"
+          disabled={submitting}
+          className={classNames(
+            'inline-flex h-10 items-center gap-2 rounded-md px-5 text-sm font-semibold text-night transition disabled:opacity-55',
+            decision === 'approved' ? 'bg-biotech' : decision === 'rejected' ? 'bg-danger' : 'bg-sky-400'
+          )}
+        >
+          {submitting ? <Loader2 className="animate-spin" size={15} /> : <ShieldCheck size={15} />}
+          Submit Decision
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function AdminPanelPage({ data, authUser, onRefresh }) {
+  const [tab, setTab] = useState('users');
+  const [editingRuleId, setEditingRuleId] = useState(null);
+  const [ruleDraft, setRuleDraft] = useState({ stage: 'rcgm', requiredDocumentType: 'trial_report', isMandatory: true });
+
+  async function updateUser(userId, patch) {
+    await fetch(`/api/admin/users/${userId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    });
+    onRefresh();
+  }
+
+  async function saveRule(event) {
+    event.preventDefault();
+    const method = editingRuleId ? 'PATCH' : 'POST';
+    const url = editingRuleId ? `/api/admin/compliance-rules/${editingRuleId}` : '/api/admin/compliance-rules';
+    await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ruleDraft)
+    });
+    setEditingRuleId(null);
+    setRuleDraft({ stage: 'rcgm', requiredDocumentType: 'trial_report', isMandatory: true });
+    onRefresh();
+  }
+
+  async function deleteRule(ruleId) {
+    await fetch(`/api/admin/compliance-rules/${ruleId}`, { method: 'DELETE' });
+    onRefresh();
+  }
+
+  return (
+    <section className="mt-5 space-y-5">
+      <div className="rounded-lg border border-slate-800 bg-panel p-5">
+        <h2 className="font-display text-xl font-semibold">Admin Panel</h2>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {[
+            ['users', 'Users'],
+            ['rules', 'Compliance Rules'],
+            ['submissions', 'All Submissions']
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setTab(value)}
+              className={classNames(
+                'h-9 rounded-md border px-3 text-sm font-semibold transition',
+                tab === value ? 'border-biotech bg-biotech/10 text-biotech' : 'border-slate-700 text-slate-300'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === 'users' && (
+        <div className="rounded-lg border border-slate-800 bg-panel overflow-x-auto">
+          <table className="w-full min-w-[980px] text-left text-sm">
+            <thead className="border-b border-slate-800 bg-night/60 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Email</th>
+                <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Company/Authority</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.users.map((user) => {
+                const company = data.companies.find((item) => item.id === user.companyId);
+                return (
+                  <tr key={user.id} className="border-b border-slate-800/70">
+                    <td className="px-4 py-3 font-semibold text-ink">{user.email.split('@')[0]}</td>
+                    <td className="px-4 py-3 text-slate-300">{user.email}</td>
+                    <td className="px-4 py-3">
+                      <select className={inputClass()} value={user.role} onChange={(event) => updateUser(user.id, { role: event.target.value })}>
+                        <option value="company">Company</option>
+                        <option value="officer">Officer</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-3">
+                      {user.role === 'company' ? (
+                        <select className={inputClass()} value={user.companyId || ''} onChange={(event) => updateUser(user.id, { companyId: event.target.value })}>
+                          <option value="">No company</option>
+                          {data.companies.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                      ) : user.role === 'officer' ? (
+                        <select className={inputClass()} value={user.authority || ''} onChange={(event) => updateUser(user.id, { authority: event.target.value })}>
+                          <option value="">No authority</option>
+                          <option value="RCGM">RCGM</option>
+                          <option value="GEAC">GEAC</option>
+                          <option value="FSSAI">FSSAI</option>
+                        </select>
+                      ) : (
+                        <span className="text-slate-500">{company?.name || 'Platform admin'}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={classNames('rounded-full px-2 py-1 text-xs font-semibold', user.isActive ? 'bg-biotech/10 text-biotech' : 'bg-danger/10 text-danger')}>
+                        {user.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => updateUser(user.id, { isActive: !user.isActive })}
+                        className="rounded-md border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300"
+                      >
+                        {user.isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'rules' && (
+        <div className="space-y-4">
+          <form onSubmit={saveRule} className="grid gap-3 rounded-lg border border-slate-800 bg-panel p-4 md:grid-cols-[160px_1fr_140px_auto]">
+            <select className={inputClass()} value={ruleDraft.stage} onChange={(event) => setRuleDraft((current) => ({ ...current, stage: event.target.value }))}>
+              {Object.keys(stageLabels).filter((stage) => stage !== 'draft' && stage !== 'approved').map((stage) => (
+                <option key={stage} value={stage}>{stage.toUpperCase()}</option>
+              ))}
+            </select>
+            <select className={inputClass()} value={ruleDraft.requiredDocumentType} onChange={(event) => setRuleDraft((current) => ({ ...current, requiredDocumentType: event.target.value }))}>
+              {documentTypes.map((type) => <option key={type} value={type}>{formatType(type)}</option>)}
+            </select>
+            <label className="flex h-10 items-center gap-2 rounded-md border border-slate-700 bg-night px-3 text-sm text-slate-300">
+              <input type="checkbox" checked={ruleDraft.isMandatory} onChange={(event) => setRuleDraft((current) => ({ ...current, isMandatory: event.target.checked }))} />
+              Mandatory
+            </label>
+            <button className="h-10 rounded-md bg-biotech px-4 text-sm font-semibold text-night">
+              {editingRuleId ? 'Save Rule' : 'Add Rule'}
+            </button>
+          </form>
+
+          <div className="rounded-lg border border-slate-800 bg-panel overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="border-b border-slate-800 bg-night/60 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Stage</th>
+                  <th className="px-4 py-3">Required Document</th>
+                  <th className="px-4 py-3">Mandatory?</th>
+                  <th className="px-4 py-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.complianceRules.map((rule) => (
+                  <tr key={rule.id} className="border-b border-slate-800/70">
+                    <td className="px-4 py-3 font-mono uppercase text-biotech">{rule.stage}</td>
+                    <td className="px-4 py-3 text-slate-300">{formatType(rule.requiredDocumentType)}</td>
+                    <td className="px-4 py-3">{rule.isMandatory ? 'Yes' : 'No'}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRuleId(rule.id);
+                            setRuleDraft({ stage: rule.stage, requiredDocumentType: rule.requiredDocumentType, isMandatory: rule.isMandatory });
+                          }}
+                          className="rounded-md border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteRule(rule.id)}
+                          className="rounded-md border border-danger/40 px-3 py-2 text-xs font-semibold text-danger"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'submissions' && (
+        <ProductsPage data={data} authUser={authUser} />
+      )}
+    </section>
+  );
+}
+
+function AuditReportModal({ report, onClose }) {
+  if (!report) return null;
+
+  function renderMarkdown(text) {
+    return text
+      .split('\n')
+      .map((line, i) => {
+        if (line.startsWith('# ')) return <h1 key={i} className="text-xl font-bold text-ink mt-6 mb-2 font-display">{line.slice(2)}</h1>;
+        if (line.startsWith('## ')) return <h2 key={i} className="text-lg font-semibold text-ink mt-5 mb-2 font-display border-b border-slate-800 pb-1">{line.slice(3)}</h2>;
+        if (line.startsWith('### ')) return <h3 key={i} className="text-base font-semibold text-slate-200 mt-4 mb-1">{line.slice(4)}</h3>;
+        if (line.startsWith('> ')) return <blockquote key={i} className="border-l-2 border-biotech/40 pl-3 italic text-slate-400 my-1 text-sm">{line.slice(2)}</blockquote>;
+        if (line.startsWith('- ')) return <li key={i} className="ml-4 text-sm text-slate-300 list-disc leading-relaxed">{line.slice(2)}</li>;
+        if (line.startsWith('|')) return <p key={i} className="text-xs font-mono text-slate-400 leading-relaxed">{line}</p>;
+        if (line.startsWith('---')) return <hr key={i} className="border-slate-800 my-4" />;
+        if (line.startsWith('*')) return <p key={i} className="text-[10px] text-slate-500 italic">{line.replace(/\*/g, '')}</p>;
+        if (line.trim() === '') return <div key={i} className="h-2" />;
+        return <p key={i} className="text-sm text-slate-300 leading-relaxed">{line}</p>;
+      });
+  }
+
+  function downloadPdf() {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const margin = 15;
+    const usableWidth = pageWidth - 2 * margin;
+    let y = 20;
+
+    function addText(text, size, style, color, maxWidth) {
+      doc.setFontSize(size);
+      doc.setFont('helvetica', style);
+      doc.setTextColor(...color);
+      const lines = doc.splitTextToSize(text, maxWidth || usableWidth);
+      for (const line of lines) {
+        if (y > 275) { doc.addPage(); y = 20; }
+        doc.text(line, margin, y);
+        y += size * 0.5;
+      }
+      y += 2;
+    }
+
+    // Header background banner
+    doc.setFillColor(10, 15, 30);
+    doc.rect(0, 0, pageWidth, 35, 'F');
+    doc.setFontSize(18);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(0, 212, 170);
+    doc.text('BioTrack', margin, 15);
+    doc.setFontSize(9);
+    doc.setTextColor(150, 160, 175);
+    doc.text('GMO Regulatory Compliance Audit Report', margin, 22);
+    doc.text(`Generated: ${new Date(report.generatedAt).toLocaleString()}`, margin, 28);
+    y = 42;
+
+    // Product header
+    addText(report.product?.name || 'Audit Report', 14, 'bold', [0, 0, 0]);
+    addText(`Company: ${report.product?.company || 'N/A'}`, 10, 'normal', [80, 80, 80]);
+    doc.setFillColor(0, 212, 170);
+    doc.roundedRect(margin, y, 48, 9, 2, 2, 'F');
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(10, 15, 30);
+    doc.text(`Score: ${report.complianceScore}%`, margin + 4, y + 6);
+    y += 14;
+
+    // Content
+    const contentLines = report.content.split('\n');
+    for (const line of contentLines) {
+      if (line.startsWith('# ')) {
+        y += 4;
+        addText(line.slice(2), 14, 'bold', [0, 0, 0]);
+      } else if (line.startsWith('## ')) {
+        y += 3;
+        addText(line.slice(3), 12, 'bold', [30, 30, 30]);
+        doc.setDrawColor(200, 200, 200);
+        doc.line(margin, y, pageWidth - margin, y);
+        y += 3;
+      } else if (line.startsWith('### ')) {
+        y += 2;
+        addText(line.slice(4), 11, 'bold', [50, 50, 50]);
+      } else if (line.startsWith('- ')) {
+        addText(`  • ${line.slice(2)}`, 9, 'normal', [60, 60, 60]);
+      } else if (line.startsWith('> ')) {
+        addText(`  "${line.slice(2)}"`, 9, 'italic', [100, 100, 100]);
+      } else if (line.startsWith('|')) {
+        addText(line, 8, 'normal', [80, 80, 80]);
+      } else if (line.startsWith('---')) {
+        doc.setDrawColor(200, 200, 200);
+        doc.line(margin, y, pageWidth - margin, y);
+        y += 4;
+      } else if (line.trim()) {
+        addText(line, 9, 'normal', [60, 60, 60]);
+      } else {
+        y += 2;
+      }
+    }
+
+    // Page Numbers Footer
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      doc.setFontSize(7);
+      doc.setTextColor(150, 150, 150);
+      doc.text(`BioTrack Audit Report — Page ${i} of ${pageCount}`, margin, 290);
+      doc.text(`Digital timestamp: ${new Date(report.generatedAt).toISOString()}`, margin, 294);
+      doc.text(report.reportId || '', pageWidth - margin - 40, 290);
+    }
+
+    doc.save(`BioTrack_Audit_${report.product?.name?.replace(/\s+/g, '_') || 'Report'}.pdf`);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-xl border border-slate-700 bg-panel shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-800 bg-panel/95 backdrop-blur px-6 py-4">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-ink">Audit Report</h2>
+            <p className="text-xs text-slate-500 mt-0.5">{report.product?.name} · Generated {new Date(report.generatedAt).toLocaleString()}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={downloadPdf} className="inline-flex h-9 items-center gap-2 rounded-md bg-biotech px-4 text-xs font-semibold text-night hover:opacity-90 transition">
+              <Download size={14} /> Download as PDF
+            </button>
+            <button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-md border border-slate-700 text-slate-400 hover:text-slate-200">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+        <div className="px-6 py-5">
+          <div className="inline-flex items-center gap-2 rounded-full border border-biotech/30 bg-biotech/10 px-3 py-1 text-xs font-semibold text-biotech mb-4">
+            Compliance Score: {report.complianceScore}%
+          </div>
+          <div className="prose-custom text-slate-300 space-y-4">
+            {renderMarkdown(report.content)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ExpiryBanner({ product }) {
+  const expiring = (product.documents || []).filter((doc) => {
+    const expiry = doc.ocrExtractedData?.expiry_date;
+    if (!expiry) return false;
+    const parsed = new Date(expiry);
+    if (isNaN(parsed.getTime())) return false;
+    const now = new Date();
+    const thirtyDays = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    return parsed <= thirtyDays && parsed >= now;
+  });
+
+  if (expiring.length === 0) return null;
+
+  return (
+    <div className="rounded-lg border border-orange-400/30 bg-orange-950/20 p-3 flex items-start gap-3">
+      <AlertTriangle size={16} className="text-orange-400 mt-0.5 flex-shrink-0" />
+      <div>
+        <p className="text-xs font-semibold text-orange-300">Certificate Expiry Warning</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">
+          {expiring.length} document(s) have certificates expiring within 30 days:
+          {' '}{expiring.map((d) => formatType(d.documentType)).join(', ')}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -594,69 +1655,624 @@ function AddProductPage({ onAddProduct, authUser }) {
   );
 }
 
-function ProductDetailPage({ data }) {
+function CircularProgress({ score }) {
+  const radius = 38;
+  const strokeWidth = 6;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (score / 100) * circumference;
+
+  let strokeColor = 'stroke-danger'; // Red by default
+  if (score >= 80) {
+    strokeColor = 'stroke-biotech'; // Green
+  } else if (score >= 50) {
+    strokeColor = 'stroke-warning'; // Yellow
+  }
+
+  return (
+    <div className="relative flex items-center gap-4 bg-night/50 p-4 rounded-lg border border-slate-800/80">
+      <div className="relative h-20 w-20 flex-shrink-0">
+        <svg className="h-full w-full -rotate-90">
+          <circle
+            cx="40"
+            cy="40"
+            r={radius}
+            className="stroke-slate-800"
+            strokeWidth={strokeWidth}
+            fill="transparent"
+          />
+          <circle
+            cx="40"
+            cy="40"
+            r={radius}
+            className={classNames('transition-all duration-1000 ease-out', strokeColor)}
+            strokeWidth={strokeWidth}
+            fill="transparent"
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+            strokeLinecap="round"
+          />
+        </svg>
+        <div className="absolute inset-0 grid place-items-center font-mono text-base font-bold text-ink">
+          {score}%
+        </div>
+      </div>
+      <div>
+        <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">Stage Compliance Rating</p>
+        <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">Must complete all required stage documentation (100%) to proceed.</p>
+      </div>
+    </div>
+  );
+}
+
+function ProductDetailPage({ data, authUser, onRefresh, onGenerateReport }) {
   const { id } = useParams();
+  const navigate = useNavigate();
   const product = data.products.find((item) => item.id === id);
+
+  const user = authUser || (() => {
+    const saved = localStorage.getItem('biotrack_demo_user');
+    return saved ? JSON.parse(saved) : null;
+  })();
 
   if (!product) {
     return <p className="mt-6 rounded-lg border border-slate-800 bg-panel p-4 text-slate-400">Product not found.</p>;
   }
 
+  const [selectedPipelineStage, setSelectedPipelineStage] = useState(product.currentStage);
+  const [aiStatus, setAiStatus] = useState('idle');
+  const [aiAnalysis, setAiAnalysis] = useState(null);
+  const [officerRemarks, setOfficerRemarks] = useState('');
+  const [companyRemarks, setCompanyRemarks] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submittingError, setSubmittingError] = useState('');
+  const [reportStatus, setReportStatus] = useState('idle');
+
   const findings = product.compliance?.findings || [];
+  const missingDocuments = product.compliance?.missingDocuments || [];
   const productLogs = data.auditLogs.filter((log) => log.productId === product.id);
+
+  const selectedStageDetails = useMemo(() => {
+    if (!selectedPipelineStage) return null;
+    const approval = (product.approvals || []).find((a) => a.stage === selectedPipelineStage);
+    if (approval) {
+      return approval;
+    }
+    if (selectedPipelineStage === 'draft') {
+      return {
+        stage: 'draft',
+        status: 'approved',
+        officerId: 'System / Auto',
+        remarks: 'Initial draft dossier registered.',
+        actionedAt: product.updatedAt
+      };
+    }
+    return null;
+  }, [selectedPipelineStage, product.approvals, product.updatedAt]);
+
+  const recommendationsText = useMemo(() => {
+    if (product.complianceScore < 100) {
+      const nextDoc = missingDocuments[0] || 'required evidence';
+      return `Upload ${formatType(nextDoc)} to proceed to ${stageLabels[product.currentStage]} review.`;
+    }
+    if (product.currentStage === 'draft') {
+      return 'Dossier is complete. Submit for RCGM review to start the certification process.';
+    }
+    if (product.overallStatus === 'changes_requested' || product.overallStatus === 'rejected') {
+      return 'All required documents uploaded. Resubmit dossier for officer review.';
+    }
+    if (product.overallStatus === 'pending') {
+      return 'Dossier is ready for review. Waiting for regulatory officer decision.';
+    }
+    if (product.currentStage === 'approved') {
+      return 'This product has been fully certified and cleared for release.';
+    }
+    return 'Dossier is ready. Proceed to submit or wait for updates.';
+  }, [product.complianceScore, product.currentStage, product.overallStatus, missingDocuments]);
+
+  async function handleOfficerAction(status) {
+    if (!user) return;
+    setSubmitting(true);
+    setSubmittingError('');
+    try {
+      const response = await fetch(`/api/approvals/${product.id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status,
+          officerId: user.email,
+          remarks: officerRemarks || `${stageLabels[product.currentStage]} actioned: ${status}`
+        })
+      });
+
+      if (!response.ok) throw new Error('Failed to submit assessment');
+      setOfficerRemarks('');
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      setSubmittingError(err.message || 'Failed to submit review.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleCompanySubmit() {
+    if (!user) return;
+    setSubmitting(true);
+    setSubmittingError('');
+    try {
+      const response = await fetch(`/api/products/${product.id}/submit-review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          remarks: companyRemarks || 'Dossier submitted for review.',
+          userId: user.email
+        })
+      });
+
+      if (!response.ok) throw new Error('Failed to submit review request');
+      setCompanyRemarks('');
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      setSubmittingError(err.message || 'Failed to submit review.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleAiAnalysis() {
+    setAiStatus('loading');
+    try {
+      const response = await fetch(`/api/products/${product.id}/ai-analysis`, {
+        method: 'POST'
+      });
+      if (!response.ok) throw new Error('AI analysis failed');
+      const payload = await response.json();
+      setAiAnalysis(payload);
+      setAiStatus('success');
+    } catch (err) {
+      setAiStatus('error');
+    }
+  }
+
+  async function handleGenerateReport() {
+    setReportStatus('loading');
+    setSubmittingError('');
+    try {
+      const response = await fetch(`/api/products/${product.id}/generate-report`, {
+        method: 'POST'
+      });
+      if (!response.ok) throw new Error('Failed to generate audit report');
+      const payload = await response.json();
+      if (onGenerateReport) onGenerateReport(payload);
+      setReportStatus('success');
+    } catch (err) {
+      setReportStatus('error');
+      setSubmittingError(err.message || 'Failed to generate audit report.');
+    }
+  }
+
+  const isOfficerStage = user?.role === 'officer' && 
+    user.authority?.toLowerCase() === product.currentStage && 
+    product.overallStatus === 'pending';
+
+  const isCompanyDraftOrGapped = user?.role === 'company' && (
+    (product.currentStage === 'draft') ||
+    (product.overallStatus === 'changes_requested' || product.overallStatus === 'rejected')
+  );
 
   return (
     <section className="mt-5 space-y-5">
       <Link to="/products" className="inline-flex items-center gap-2 text-sm text-slate-400">
         <ArrowLeft size={15} /> Back to products
       </Link>
+      
       <div className="rounded-lg border border-slate-800 bg-panel p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <p className="font-mono text-xs uppercase text-biotech">{product.cropType}</p>
-            <h2 className="mt-1 font-display text-2xl font-semibold">{product.productName}</h2>
+            <h2 className="mt-1 font-display text-2xl font-semibold text-ink">{product.productName}</h2>
             <p className="mt-2 max-w-3xl text-sm text-slate-400">{product.description}</p>
           </div>
-          <StatusBadge status={product.overallStatus} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={reportStatus === 'loading'}
+              onClick={handleGenerateReport}
+              className="inline-flex h-10 items-center gap-2 rounded-md border border-biotech/40 bg-biotech/10 px-4 text-xs font-semibold text-biotech transition hover:bg-biotech/15 disabled:opacity-60"
+            >
+              {reportStatus === 'loading' ? <Loader2 className="animate-spin" size={14} /> : <FileText size={14} />}
+              {reportStatus === 'loading' ? 'Generating...' : 'Generate Audit Report'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(`/products/${product.id}/report`)}
+              className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-700 px-4 text-xs font-semibold text-slate-300 transition hover:border-biotech/40"
+            >
+              <ChevronRight size={14} /> Report Page
+            </button>
+            <StatusBadge status={product.overallStatus} />
+          </div>
         </div>
         <div className="mt-5 overflow-x-auto">
-          <Pipeline currentStage={product.currentStage} approvals={product.approvals || []} />
+          <Pipeline 
+            currentStage={product.currentStage} 
+            approvals={product.approvals || []}
+            selectedStage={selectedPipelineStage}
+            onSelectStage={setSelectedPipelineStage}
+            overallStatus={product.overallStatus}
+          />
         </div>
+        
+        {selectedStageDetails && (
+          <div className="mt-4 bg-night/80 border border-slate-800/80 rounded-lg p-4 font-sans text-xs flex flex-col gap-2 relative">
+            <button 
+              onClick={() => setSelectedPipelineStage(null)} 
+              className="absolute top-3 right-3 text-slate-500 hover:text-slate-350"
+            >
+              × Close
+            </button>
+            <h3 className="font-display text-xs font-semibold text-biotech uppercase tracking-wider">
+              {stageLabels[selectedPipelineStage]} Stage Status
+            </h3>
+            <div className="grid gap-4 md:grid-cols-3 mt-1 text-slate-300">
+              <div>
+                <span className="text-[9px] text-slate-500 uppercase block font-semibold">Reviewed By</span>
+                <span className="font-mono">{selectedStageDetails.officerId || 'System / Auto-transition'}</span>
+              </div>
+              <div>
+                <span className="text-[9px] text-slate-500 uppercase block font-semibold">Action Date</span>
+                <span>
+                  {selectedStageDetails.actionedAt 
+                    ? new Date(selectedStageDetails.actionedAt).toLocaleString() 
+                    : selectedStageDetails.timestamp
+                      ? new Date(selectedStageDetails.timestamp).toLocaleString()
+                      : 'Pending Review'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[9px] text-slate-500 uppercase block font-semibold">Status</span>
+                <span className={classNames('font-mono font-semibold uppercase', 
+                  selectedStageDetails.status === 'approved' ? 'text-biotech' :
+                  selectedStageDetails.status === 'rejected' ? 'text-danger' :
+                  selectedStageDetails.status === 'changes_requested' ? 'text-warning' : 'text-sky-355'
+                )}>
+                  {selectedStageDetails.status || 'Pending'}
+                </span>
+              </div>
+            </div>
+            <div className="border-t border-slate-800/80 pt-2 mt-1">
+              <span className="text-[9px] text-slate-500 uppercase block font-semibold">Remarks / Notes</span>
+              <p className="mt-1 text-slate-400 italic font-sans leading-relaxed">
+                "{selectedStageDetails.remarks || 'No remarks registered for this stage.'}"
+              </p>
+            </div>
+          </div>
+        )}
       </div>
+
+      {isOfficerStage && (
+        <div className="rounded-lg border border-warning/30 bg-warning/5 p-5 relative overflow-hidden">
+          <div className="absolute inset-0 bg-[linear-gradient(rgba(245,158,11,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(245,158,11,0.02)_1px,transparent_1px)] bg-[size:20px_20px]" />
+          <div className="relative">
+            <h3 className="font-display text-sm font-semibold text-warning flex items-center gap-2">
+              <ShieldCheck size={16} /> Regulatory Officer Assessment
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Review the uploaded dossier evidence. You can approve the stage, request changes, or reject the submission.
+            </p>
+            
+            <div className="mt-4">
+              <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Assessment Remarks</label>
+              <textarea 
+                className="w-full min-h-20 rounded-md border border-slate-700 bg-night p-3 text-xs text-ink outline-none focus:border-warning" 
+                placeholder="Enter details on containment compliance, non-target risks, or missing certifications..."
+                value={officerRemarks}
+                onChange={(e) => setOfficerRemarks(e.target.value)}
+              />
+            </div>
+
+            {submittingError && (
+              <p className="text-xs text-danger mt-2">{submittingError}</p>
+            )}
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button 
+                disabled={submitting}
+                onClick={() => handleOfficerAction('approved')}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-biotech px-4 text-xs font-semibold text-night transition hover:opacity-90 disabled:opacity-55"
+              >
+                Approve Stage
+              </button>
+              <button 
+                disabled={submitting}
+                onClick={() => handleOfficerAction('changes_requested')}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-sky-500 px-4 text-xs font-semibold text-night transition hover:opacity-90 disabled:opacity-55"
+              >
+                Request Changes
+              </button>
+              <button 
+                disabled={submitting}
+                onClick={() => handleOfficerAction('rejected')}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-danger px-4 text-xs font-semibold text-night transition hover:opacity-90 disabled:opacity-55"
+              >
+                Reject Dossier
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isCompanyDraftOrGapped && (
+        <div className={classNames(
+          'rounded-lg border p-5',
+          product.currentStage === 'draft' ? 'border-biotech/30 bg-biotech/5' : 'border-sky-500/30 bg-sky-950/20'
+        )}>
+          <h3 className="font-display text-sm font-semibold text-ink flex items-center gap-2">
+            {product.currentStage === 'draft' ? 'Submit Dossier for Review' : 'Resubmit Dossier for Review'}
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            {product.currentStage === 'draft' 
+              ? 'All initial setup is complete. Click below to submit this dossier to the RCGM Review Committee.'
+              : 'Please ensure you have addressed the reviewer\'s remarks (uploaded missing documents, co-signed forms, etc.) before resubmitting.'
+            }
+          </p>
+          
+          <div className="mt-4">
+            <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Submission Notes (Optional)</label>
+            <textarea 
+              className="w-full min-h-16 rounded-md border border-slate-700 bg-night p-3 text-xs text-ink outline-none focus:border-biotech" 
+              placeholder="Provide comments or references for the reviewer..."
+              value={companyRemarks}
+              onChange={(e) => setCompanyRemarks(e.target.value)}
+            />
+          </div>
+
+          {submittingError && (
+            <p className="text-xs text-danger mt-2">{submittingError}</p>
+          )}
+
+          <button 
+            disabled={submitting || product.complianceScore < 100}
+            onClick={handleCompanySubmit}
+            className={classNames(
+              'mt-3 inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-xs font-semibold text-night disabled:opacity-40 disabled:cursor-not-allowed',
+              product.currentStage === 'draft' ? 'bg-biotech' : 'bg-sky-400'
+            )}
+          >
+            {product.currentStage === 'draft' ? 'Submit for RCGM Review' : 'Resubmit for Review'}
+          </button>
+          {product.complianceScore < 100 && (
+            <p className="text-[10px] text-danger mt-1.5">
+              * Note: You must resolve all active compliance gaps (Compliance Score = 100%) before submitting.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
         <div className="space-y-5">
           <InfoGrid product={product} />
+          
           <Panel icon={FileSearch} title="Documents Tab">
             <div className="grid gap-3 md:grid-cols-2">
               {(product.documents || []).map((document) => (
                 <DocumentCard key={document.id} document={document} />
               ))}
             </div>
-            <Link to={`/products/${product.id}/documents`} className="mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-biotech px-3 text-sm font-semibold text-night">
-              <Upload size={15} /> Manage documents
-            </Link>
+            {user?.role === 'company' && (
+              <Link to={`/products/${product.id}/documents`} className="mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-biotech px-3 text-sm font-semibold text-night">
+                <Upload size={15} /> Manage documents
+              </Link>
+            )}
           </Panel>
+          
           <Panel icon={ShieldCheck} title="Compliance Tab">
-            {findings.length === 0 ? (
-              <p className="text-sm text-slate-400">No active compliance gaps detected.</p>
-            ) : findings.map((finding) => (
-              <div key={finding.message} className="mb-2 rounded-md border border-warning/25 bg-warning/10 p-3 text-sm text-slate-200">
-                {finding.message}
+            <div className="space-y-4">
+              <CircularProgress score={product.complianceScore} />
+              
+              <div className="border-t border-slate-800/85 pt-4">
+                <p className="text-xs font-semibold uppercase text-slate-500">Recommendation</p>
+                <p className="mt-1 text-sm text-slate-200">{recommendationsText}</p>
               </div>
-            ))}
+
+              {missingDocuments.length > 0 && (
+                <div className="border-t border-slate-800/85 pt-4">
+                  <p className="text-xs font-semibold uppercase text-slate-500 mb-2">Missing Stage Documents</p>
+                  <div className="flex flex-wrap gap-2">
+                    {missingDocuments.map((docType) => (
+                      <span key={docType} className="inline-flex items-center gap-1 rounded bg-danger/10 border border-danger/30 px-2.5 py-1 text-xs font-medium text-danger capitalize">
+                        <AlertTriangle size={12} /> {formatType(docType)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              
+              <div className="border-t border-slate-800/85 pt-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs font-semibold text-slate-200">AI Compliance Insight (Claude)</h4>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Run automated pre-audits against biosafety guidelines</p>
+                  </div>
+                  <button 
+                    disabled={aiStatus === 'loading'}
+                    onClick={handleAiAnalysis}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-biotech px-2.5 text-[10px] font-semibold text-night disabled:opacity-60"
+                  >
+                    {aiStatus === 'loading' ? <Loader2 className="animate-spin" size={11} /> : <Activity size={11} />}
+                    {aiStatus === 'loading' ? 'Analyzing...' : 'Get AI Analysis'}
+                  </button>
+                </div>
+                
+                {aiStatus === 'loading' && (
+                  <div className="mt-3 text-xs text-biotech flex items-center gap-2 bg-biotech/5 p-3 rounded-md border border-biotech/20">
+                    <Loader2 className="animate-spin" size={14} /> Evaluating documents and staging requirements against Indian biosafety standards...
+                  </div>
+                )}
+                
+                {aiStatus === 'error' && (
+                  <div className="mt-3 text-xs text-danger bg-danger/5 p-3 rounded-md border border-danger/20">
+                    Failed to retrieve AI analysis. Please check your connections.
+                  </div>
+                )}
+
+                {aiStatus === 'success' && aiAnalysis && (
+                  <div className="mt-3 space-y-3 bg-night/80 rounded-md border border-slate-800 p-4 text-xs font-sans">
+                    <div>
+                      <p className="font-semibold text-slate-400 uppercase tracking-wider text-[9px]">Reviewer Expectations</p>
+                      <p className="mt-1 text-slate-300 leading-relaxed font-sans">{aiAnalysis.reviewExpectations}</p>
+                    </div>
+                    
+                    {aiAnalysis.riskFlags?.length > 0 && (
+                      <div>
+                        <p className="font-semibold text-slate-400 uppercase tracking-wider text-[9px]">Risk Flags</p>
+                        <div className="mt-1.5 space-y-1">
+                          {aiAnalysis.riskFlags.map((flag, idx) => (
+                            <div key={idx} className={classNames(
+                              'p-2 rounded border flex items-start gap-1.5 text-[11px]',
+                              flag.severity === 'high' ? 'bg-danger/5 border-danger/20 text-danger' :
+                              flag.severity === 'medium' ? 'bg-warning/5 border-warning/20 text-warning' :
+                              'bg-slate-800/50 border-slate-700/80 text-slate-400'
+                            )}>
+                              <AlertTriangle size={12} className="mt-0.5 flex-shrink-0" />
+                              <span><strong className="capitalize">[{flag.severity}]:</strong> {flag.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {aiAnalysis.suggestions?.length > 0 && (
+                      <div>
+                        <p className="font-semibold text-slate-400 uppercase tracking-wider text-[9px]">Actionable Suggestions</p>
+                        <ul className="mt-1 list-disc list-inside space-y-1 text-slate-300 leading-relaxed font-sans">
+                          {aiAnalysis.suggestions.map((suggestion, idx) => (
+                            <li key={idx} className="font-sans">{suggestion}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           </Panel>
         </div>
+        
         <Panel icon={History} title="Audit History Tab">
           <div className="space-y-3">
             {productLogs.length === 0 ? <p className="text-sm text-slate-400">No audit activity yet.</p> : productLogs.map((log) => (
               <div key={log.id} className="rounded-md border border-slate-800 bg-night p-3">
-                <p className="font-mono text-xs uppercase text-biotech">{formatType(log.action)}</p>
-                <p className="mt-1 text-sm text-slate-400">{new Date(log.timestamp).toLocaleString()}</p>
+                <div className="flex items-center justify-between">
+                  <p className="font-mono text-xs uppercase text-biotech">{formatType(log.action)}</p>
+                  <span className="text-[10px] text-slate-500 font-mono">{log.performedBy?.split('@')[0] || log.performedBy}</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-400">{new Date(log.timestamp).toLocaleString()}</p>
+                {log.metadata?.remarks && (
+                  <p className="mt-1.5 text-xs text-slate-500 italic font-sans leading-relaxed">"{log.metadata.remarks}"</p>
+                )}
               </div>
             ))}
           </div>
         </Panel>
+      </div>
+    </section>
+  );
+}
+
+function ProductReportPage({ data, onGenerateReport }) {
+  const { id } = useParams();
+  const product = data.products.find((item) => item.id === id);
+  const [status, setStatus] = useState('idle');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!product) return;
+    let cancelled = false;
+
+    async function generate() {
+      setStatus('loading');
+      setError('');
+      try {
+        const response = await fetch(`/api/products/${product.id}/generate-report`, {
+          method: 'POST'
+        });
+        if (!response.ok) throw new Error('Failed to generate audit report');
+        const payload = await response.json();
+        if (!cancelled) {
+          onGenerateReport(payload);
+          setStatus('success');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Failed to generate audit report.');
+          setStatus('error');
+        }
+      }
+    }
+
+    generate();
+    return () => {
+      cancelled = true;
+    };
+  }, [product, onGenerateReport]);
+
+  if (!product) {
+    return <p className="mt-6 rounded-lg border border-slate-800 bg-panel p-4 text-slate-400">Product not found.</p>;
+  }
+
+  return (
+    <section className="mt-5 space-y-5">
+      <Link to={`/products/${product.id}`} className="inline-flex items-center gap-2 text-sm text-slate-400">
+        <ArrowLeft size={15} /> Back to product detail
+      </Link>
+      <div className="rounded-lg border border-slate-800 bg-panel p-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="font-mono text-xs uppercase text-biotech">Audit Report</p>
+            <h2 className="mt-1 font-display text-xl font-semibold text-ink">{product.productName}</h2>
+            <p className="mt-1 text-sm text-slate-400">{product.company?.name} · Compliance score {product.complianceScore}%</p>
+          </div>
+          <button
+            type="button"
+            disabled={status === 'loading'}
+            onClick={() => {
+              setStatus('loading');
+              setError('');
+              fetch(`/api/products/${product.id}/generate-report`, { method: 'POST' })
+                .then((response) => {
+                  if (!response.ok) throw new Error('Failed to generate audit report');
+                  return response.json();
+                })
+                .then((payload) => {
+                  onGenerateReport(payload);
+                  setStatus('success');
+                })
+                .catch((err) => {
+                  setError(err.message || 'Failed to generate audit report.');
+                  setStatus('error');
+                });
+            }}
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-biotech px-4 text-xs font-semibold text-night transition hover:opacity-90 disabled:opacity-60"
+          >
+            {status === 'loading' ? <Loader2 className="animate-spin" size={14} /> : <FileText size={14} />}
+            Generate Audit Report
+          </button>
+        </div>
+        {status === 'loading' && (
+          <div className="mt-5 rounded-md border border-biotech/20 bg-biotech/5 p-4 text-sm text-biotech">
+            Generating formal audit report from product data, documents, OCR, stage history, and compliance findings...
+          </div>
+        )}
+        {status === 'success' && (
+          <div className="mt-5 rounded-md border border-biotech/20 bg-biotech/5 p-4 text-sm text-slate-300">
+            Report generated. The audit report modal is open with PDF download available.
+          </div>
+        )}
+        {status === 'error' && (
+          <div className="mt-5 rounded-md border border-danger/30 bg-danger/5 p-4 text-sm text-danger">
+            {error}
+          </div>
+        )}
       </div>
     </section>
   );
@@ -918,13 +2534,29 @@ export default function App() {
     const saved = localStorage.getItem('biotrack_demo_user');
     return saved ? JSON.parse(saved) : null;
   });
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [reportModal, setReportModal] = useState(null);
 
   useEffect(() => {
     fetch('/api/bootstrap')
       .then((response) => response.json())
-      .then((payload) => setData(payload))
+      .then((payload) => {
+        setData(payload);
+        if (payload.notifications) setNotifications(payload.notifications);
+      })
       .catch(() => setData(fallbackData));
   }, []);
+
+  function refresh() {
+    fetch('/api/bootstrap')
+      .then((response) => response.json())
+      .then((payload) => {
+        setData(payload);
+        if (payload.notifications) setNotifications(payload.notifications);
+      })
+      .catch(() => {});
+  }
 
   function login(user) {
     setAuthUser(user);
@@ -962,10 +2594,40 @@ export default function App() {
           path="/*"
           element={
             <ProtectedRoute authUser={authUser}>
-              <AppShell authUser={authUser} onLogout={logout}>
+              <AppShell
+                authUser={authUser}
+                onLogout={logout}
+                notifications={notifications}
+                showNotifications={showNotifications}
+                onToggleNotifications={() => setShowNotifications((s) => !s)}
+                data={data}
+                onMarkAllRead={() => {
+                  const targetUser = authUser.role === 'company'
+                    ? 'usr_company_1'
+                    : authUser.role === 'officer'
+                      ? (authUser.authority === 'RCGM' ? 'usr_rcgm_1' : 'usr_geac_1')
+                      : 'usr_admin_1';
+                  fetch('/api/notifications/read-all', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId: targetUser })
+                  }).then(() => {
+                    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                  });
+                }}
+              >
                 <Routes>
                   <Route path="/dashboard" element={<DashboardPage data={data} authUser={authUser} />} />
+                  <Route path="/analytics" element={<AnalyticsPage data={data} authUser={authUser} />} />
                   <Route path="/products" element={<ProductsPage data={data} authUser={authUser} />} />
+                  <Route
+                    path="/admin"
+                    element={
+                      <ProtectedRoute authUser={authUser} allowedRoles={['admin']}>
+                        <AdminPanelPage data={data} authUser={authUser} onRefresh={refresh} />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route
                     path="/products/add"
                     element={
@@ -974,14 +2636,61 @@ export default function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route path="/products/:id" element={<ProductDetailPage data={data} />} />
-                  <Route path="/products/:id/documents" element={<DocumentsPage data={data} onAddDocument={addDocument} authUser={authUser} />} />
+                  <Route
+                    path="/products/:id"
+                    element={
+                      <ProductDetailPage
+                        data={data}
+                        authUser={authUser}
+                        onRefresh={refresh}
+                        onGenerateReport={setReportModal}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/products/:id/report"
+                    element={
+                      <ProductReportPage
+                        data={data}
+                        onGenerateReport={setReportModal}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/products/:id/documents"
+                    element={
+                      <DocumentsPage
+                        data={data}
+                        onAddDocument={addDocument}
+                        authUser={authUser}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/officer/dashboard"
+                    element={
+                      <ProtectedRoute authUser={authUser} allowedRoles={['officer']}>
+                        <OfficerDashboardPage data={data} authUser={authUser} onRefresh={refresh} />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/officer/review/:id"
+                    element={
+                      <ProtectedRoute authUser={authUser} allowedRoles={['officer']}>
+                        <OfficerReviewPage data={data} authUser={authUser} onRefresh={refresh} />
+                      </ProtectedRoute>
+                    }
+                  />
                 </Routes>
               </AppShell>
             </ProtectedRoute>
           }
         />
       </Routes>
+      {reportModal && (
+        <AuditReportModal report={reportModal} onClose={() => setReportModal(null)} />
+      )}
     </Router>
   );
 }
