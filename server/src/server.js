@@ -4,6 +4,14 @@ import express from 'express';
 import morgan from 'morgan';
 import multer from 'multer';
 import { nanoid } from 'nanoid';
+import { createRequire } from 'module';
+import { fileURLToPath } from 'url';
+import path from 'path';
+import dotenv from 'dotenv';
+import express from 'express';
+import morgan from 'morgan';
+import multer from 'multer';
+import { nanoid } from 'nanoid';
 import {
   approvals,
   auditLogs,
@@ -28,13 +36,28 @@ import {
 
 dotenv.config();
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const isProd = process.env.NODE_ENV === 'production';
+// In the monorepo: server/src/server.js -> ../../client/dist
+const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
+
+
 const app = express();
 const upload = multer({ storage: multer.memoryStorage() });
 const port = process.env.PORT || 8090;
 
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }));
+app.use(
+  cors({
+    origin: isProd ? true : (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  })
+);
 app.use(express.json({ limit: '2mb' }));
-app.use(morgan('dev'));
+app.use(morgan(isProd ? 'combined' : 'dev'));
+
+// ── Static client in production ──
+if (isProd) {
+  app.use(express.static(CLIENT_DIST));
+}
 
 function hydrateProduct(product) {
   const company = companies.find((item) => item.id === product.companyId);
