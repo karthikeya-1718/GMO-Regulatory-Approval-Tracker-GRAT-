@@ -104,6 +104,7 @@ const ocrFieldLabels = {
 };
 
 const emptyOcrFields = Object.fromEntries(Object.keys(ocrFieldLabels).map((key) => [key, null]));
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8090';
 
 function classNames(...values) {
   return values.filter(Boolean).join(' ');
@@ -270,6 +271,40 @@ function Field({ label, children }) {
 
 function inputClass() {
   return 'h-10 w-full rounded-md border border-slate-700 bg-night px-3 text-sm text-ink outline-none focus:border-biotech';
+}
+
+function apiUrl(path, useDirectBase = false) {
+  return useDirectBase ? `${API_BASE_URL}${path}` : path;
+}
+
+async function parseApiResponse(response) {
+  const contentType = response.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  const payload = isJson ? await response.json() : await response.text();
+
+  if (!response.ok) {
+    const message = typeof payload === 'object' && payload?.message
+      ? payload.message
+      : `Request failed with status ${response.status}`;
+    throw new Error(message);
+  }
+
+  if (!isJson) {
+    throw new Error('API returned HTML instead of JSON. Retrying the backend directly.');
+  }
+
+  return payload;
+}
+
+async function apiFetch(path, options = {}) {
+  try {
+    return await parseApiResponse(await fetch(apiUrl(path), options));
+  } catch (error) {
+    if (!String(error.message || '').includes('HTML instead of JSON')) {
+      throw error;
+    }
+    return parseApiResponse(await fetch(apiUrl(path, true), options));
+  }
 }
 
 function NotificationBell({ notifications, show, onToggle, authUser, onMarkAllRead }) {
@@ -1584,29 +1619,33 @@ function ExpiryBanner({ product }) {
 
 function AddProductPage({ onAddProduct, authUser }) {
   const navigate = useNavigate();
+  const [status, setStatus] = useState('idle');
+  const [error, setError] = useState('');
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    setStatus('saving');
+    setError('');
     const form = event.currentTarget;
-    const product = {
-      id: `prd_local_${Date.now()}`,
-      companyId: authUser.companyId,
-      productName: form.productName.value,
-      cropType: form.cropType.value,
-      gmoType: form.gmoType.value,
-      description: form.description.value,
-      intendedUse: form.intendedUse.value,
-      currentStage: 'draft',
-      overallStatus: 'draft',
-      complianceScore: 0,
-      updatedAt: new Date().toISOString(),
-      company: { name: 'Navankur BioSystems' },
-      documents: [],
-      approvals: [{ id: `app_local_${Date.now()}`, productId: 'local', stage: 'draft', status: 'pending', remarks: 'Draft product created.' }],
-      compliance: { findings: [], missingDocuments: [] }
-    };
-    onAddProduct(product);
-    navigate(`/products/${product.id}`);
+    try {
+      const product = await apiFetch('/api/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId: authUser.companyId,
+          productName: form.productName.value,
+          cropType: form.cropType.value,
+          gmoType: form.gmoType.value,
+          description: form.description.value,
+          intendedUse: form.intendedUse.value
+        })
+      });
+      onAddProduct(product);
+      navigate(`/products/${product.id}`);
+    } catch (err) {
+      setError(err.message || 'Failed to create product.');
+      setStatus('idle');
+    }
   }
 
   return (
@@ -1631,7 +1670,14 @@ function AddProductPage({ onAddProduct, authUser }) {
             <textarea name="description" className="min-h-28 w-full rounded-md border border-slate-700 bg-night p-3 text-sm text-ink outline-none focus:border-biotech" required />
           </Field>
         </div>
-        <button className="h-10 rounded-md bg-biotech font-semibold text-night md:col-span-2">Create draft product</button>
+        {error && (
+          <div className="md:col-span-2 rounded-md border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+            {error}
+          </div>
+        )}
+        <button disabled={status === 'saving'} className="h-10 rounded-md bg-biotech font-semibold text-night disabled:cursor-not-allowed disabled:opacity-60 md:col-span-2">
+          {status === 'saving' ? 'Creating...' : 'Create draft product'}
+        </button>
       </form>
     </section>
   );
@@ -1819,7 +1865,7 @@ function ProductDetailPage({ data, authUser, onRefresh, onGenerateReport }) {
     setReportStatus('loading');
     setSubmittingError('');
     try {
-      const response = await fetch(`/api/products/${product.id}/generate-report`, {
+      const response = await fetch(`/api/reports/${product.id}`, {
         method: 'POST'
       });
       if (!response.ok) throw new Error('Failed to generate audit report');
@@ -2177,7 +2223,7 @@ function ProductReportPage({ data, onGenerateReport }) {
       setStatus('loading');
       setError('');
       try {
-        const response = await fetch(`/api/products/${product.id}/generate-report`, {
+        const response = await fetch(`/api/reports/${product.id}`, {
           method: 'POST'
         });
         if (!response.ok) throw new Error('Failed to generate audit report');
@@ -2222,7 +2268,7 @@ function ProductReportPage({ data, onGenerateReport }) {
             onClick={() => {
               setStatus('loading');
               setError('');
-              fetch(`/api/products/${product.id}/generate-report`, { method: 'POST' })
+              fetch(`/api/reports/${product.id}`, { method: 'POST' })
                 .then((response) => {
                   if (!response.ok) throw new Error('Failed to generate audit report');
                   return response.json();
@@ -2358,13 +2404,10 @@ function DocumentsPage({ data, onAddDocument, authUser }) {
     extractionPayload.append('documentType', form.documentType.value);
 
     try {
-      const response = await fetch('/api/ocr/extract', {
+      const payload = await apiFetch('/api/ocr/extract', {
         method: 'POST',
         body: extractionPayload
       });
-
-      if (!response.ok) throw new Error('OCR extraction failed');
-      const payload = await response.json();
       const nextFields = { ...emptyOcrFields, ...payload.extractedData };
 
       setExtractedFields(nextFields);
@@ -2379,7 +2422,11 @@ function DocumentsPage({ data, onAddDocument, authUser }) {
       });
       setOcrStatus('review');
     } catch (error) {
-      setOcrError(error.message || 'OCR extraction failed');
+      setOcrError(
+        error.message
+          ? `OCR extraction failed: ${error.message}`
+          : 'OCR extraction failed. Check that the backend is running on port 8090 and the file is a PDF or image.'
+      );
       setOcrStatus('idle');
     }
   }
@@ -2542,8 +2589,7 @@ export default function App() {
   const [reportModal, setReportModal] = useState(null);
 
   useEffect(() => {
-    fetch('/api/bootstrap')
-      .then((response) => response.json())
+    apiFetch('/api/bootstrap')
       .then((payload) => {
         setData(payload);
         if (payload.notifications) setNotifications(payload.notifications);
@@ -2552,8 +2598,7 @@ export default function App() {
   }, []);
 
   function refresh() {
-    fetch('/api/bootstrap')
-      .then((response) => response.json())
+    apiFetch('/api/bootstrap')
       .then((payload) => {
         setData(payload);
         if (payload.notifications) setNotifications(payload.notifications);
